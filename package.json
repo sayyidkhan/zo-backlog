@@ -1,0 +1,19 @@
+{
+  "name": "zo-backlog",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run backend/src/server.ts",
+    "start": "bun run backend/src/server.ts",
+    "check": "bunx tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15",
+    "hono": "^4.7.11"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.17",
+    "@types/node": "^22.15.29",
+    "typescript": "^5.8.3"
+  }
+}
