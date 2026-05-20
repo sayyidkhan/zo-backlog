@@ -8,3 +8,5 @@
 - Tightened status and priority validation on writes
 - Updated repo docs to reflect the MVP shape
 - Added `additional_remarks` to the backlog schema, API, and review UI
+- Added recommendation insights for what to work on now, deprioritise, and delegate away
+- Added schema bootstrap on startup so a fresh Turso database is initialised automatically

@@ -35,7 +35,7 @@ bun run dev
 - `GET /api/items/:id` fetches one item
 - `PATCH /api/items/:id` updates an item
 - `DELETE /api/items/:id` removes an item
-- `GET /api/summary` returns the dashboard counts
+- `GET /api/summary` returns the dashboard counts plus recommendation insights
 
 ## Schema
 
@@ -49,3 +49,11 @@ bun run dev
 - `priority` - `1` to `4`
 - `created_at` - ISO timestamp
 - `updated_at` - ISO timestamp
+
+## Decisioning
+
+The review layer groups items into:
+
+- `work on now` - the items to tackle first
+- `deprioritise` - the items that can wait
+- `delegate away` - the items that are better handed off or isolated

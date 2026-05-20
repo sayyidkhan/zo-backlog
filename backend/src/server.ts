@@ -21,6 +21,14 @@ type BacklogSummary = {
   doneItems: number;
 };
 
+type BacklogInsights = {
+  outstandingCount: number;
+  workOnNow: BacklogItem[];
+  deprioritise: BacklogItem[];
+  delegateAway: BacklogItem[];
+  guidance: string[];
+};
+
 const STATUSES = ["todo", "doing", "blocked", "done"] as const;
 type Status = (typeof STATUSES)[number];
 
@@ -69,6 +77,97 @@ function normalizeText(value: unknown): string | null {
   return value.trim();
 }
 
+function parseTimestamp(value: string): number {
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function ageDays(value: string): number {
+  return Math.max(0, (Date.now() - parseTimestamp(value)) / 86_400_000);
+}
+
+function containsDelegationCue(item: BacklogItem): boolean {
+  const text = `${item.title} ${item.description ?? ""} ${item.additionalRemarks ?? ""}`.toLowerCase();
+  return [
+    "delegate",
+    "hand off",
+    "handoff",
+    "assign",
+    "admin",
+    "ops",
+    "follow up",
+    "follow-up",
+    "chase",
+    "waiting on",
+    "external dependency",
+    "research",
+  ].some((term) => text.includes(term));
+}
+
+function itemScore(item: BacklogItem): number {
+  const priorityScore = (5 - item.priority) * 25;
+  const statusScore =
+    item.status === "doing" ? 60 : item.status === "todo" ? 45 : item.status === "blocked" ? 10 : 0;
+  const recencyPenalty = Math.min(20, Math.floor(ageDays(item.updatedAt) * 2));
+  return priorityScore + statusScore - recencyPenalty;
+}
+
+function buildInsights(items: BacklogItem[]): BacklogInsights {
+  const outstanding = items.filter((item) => item.status !== "done");
+  const ordered = [...outstanding].sort((left, right) => {
+    const scoreDelta = itemScore(right) - itemScore(left);
+    if (scoreDelta !== 0) {
+      return scoreDelta;
+    }
+
+    return parseTimestamp(right.updatedAt) - parseTimestamp(left.updatedAt);
+  });
+
+  const workOnNow = ordered.filter((item) => item.status !== "blocked" && item.priority <= 2).slice(0, 3);
+  const deprioritise = ordered.filter((item) => {
+    if (item.priority === 4) {
+      return true;
+    }
+
+    if (item.status === "blocked" && ageDays(item.updatedAt) >= 7) {
+      return true;
+    }
+
+    return item.status === "todo" && item.priority >= 3 && ageDays(item.updatedAt) >= 3;
+  });
+
+  const delegateAway = ordered.filter((item) => {
+    if (containsDelegationCue(item)) {
+      return true;
+    }
+
+    return item.status !== "doing" && item.priority >= 3 && ageDays(item.updatedAt) >= 2;
+  });
+
+  const guidance = outstanding.length === 0
+    ? ["No outstanding items right now."]
+    : [
+        `You have ${outstanding.length} outstanding item${outstanding.length === 1 ? "" : "s"}.`,
+        workOnNow.length > 0
+          ? `Start with the top ${workOnNow.length} item${workOnNow.length === 1 ? "" : "s"} above.`
+          : "Nothing is clearly high-priority enough to work on immediately.",
+        deprioritise.length > 0
+          ? `${deprioritise.length} item${deprioritise.length === 1 ? "" : "s"} can wait for now.`
+          : "Nothing is clearly safe to push back yet.",
+        delegateAway.length > 0
+          ? `${delegateAway.length} item${delegateAway.length === 1 ? "" : "s"} look delegateable.`
+          : "Nothing looks obviously delegateable yet.",
+      ];
+
+  return {
+    outstandingCount: outstanding.length,
+    workOnNow,
+    deprioritise,
+    delegateAway,
+    guidance,
+  };
+}
+
 async function listItems(db: ReturnType<typeof getDb>, status?: Status) {
   const result = await db.execute({
     sql: status
@@ -114,6 +213,40 @@ async function getSummary(db: ReturnType<typeof getDb>): Promise<BacklogSummary>
     blockedItems: Number(row.blocked_items ?? 0),
     doneItems: Number(row.done_items ?? 0),
   };
+}
+
+async function getInsights(db: ReturnType<typeof getDb>): Promise<BacklogInsights> {
+  const items = await listItems(db);
+  return buildInsights(items);
+}
+
+async function ensureSchema(db: ReturnType<typeof getDb>) {
+  await db.execute(`
+    create table if not exists backlog_items (
+      id text primary key,
+      title text not null,
+      description text,
+      additional_remarks text,
+      status text not null default 'todo',
+      priority integer not null default 2,
+      created_at text not null,
+      updated_at text not null
+    )
+  `);
+
+  await db.execute(`
+    create index if not exists idx_backlog_items_status_updated
+      on backlog_items(status, updated_at desc)
+  `);
+
+  try {
+    await db.execute("alter table backlog_items add column additional_remarks text");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/duplicate column name|duplicate column/i.test(message)) {
+      throw error;
+    }
+  }
 }
 
 async function createItem(
@@ -319,6 +452,38 @@ function renderPage(): string {
       }
       .stat .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.16em; }
       .stat .value { font-size: 2rem; margin-top: 10px; font-weight: 700; }
+      .insight-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 20px;
+      }
+      .insight {
+        padding: 16px;
+        display: grid;
+        gap: 10px;
+      }
+      .insight h2 {
+        margin: 0;
+        font-size: 1rem;
+        letter-spacing: -0.02em;
+      }
+      .insight .summary {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .insight ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 8px;
+      }
+      .insight li {
+        color: var(--text);
+      }
+      .insight li span {
+        color: var(--muted);
+      }
       .grid {
         display: grid;
         grid-template-columns: 420px 1fr;
@@ -425,6 +590,7 @@ function renderPage(): string {
       @media (max-width: 980px) {
         .hero, .grid { grid-template-columns: 1fr; }
         .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .insight-grid { grid-template-columns: 1fr; }
       }
       @media (max-width: 640px) {
         .wrap { padding: 18px 14px 32px; }
@@ -448,6 +614,7 @@ function renderPage(): string {
       </section>
 
       <section class="stat-grid" id="stats"></section>
+      <section class="insight-grid" id="insights"></section>
 
       <section class="grid" style="margin-top:20px;">
         <div class="card panel">
@@ -508,6 +675,7 @@ function renderPage(): string {
 
     <script>
       const statsEl = document.getElementById('stats');
+      const insightsEl = document.getElementById('insights');
       const itemsEl = document.getElementById('items');
       const form = document.getElementById('createForm');
       const notice = document.getElementById('notice');
@@ -571,6 +739,29 @@ function renderPage(): string {
             <div class="label">\${escapeHtml(label)}</div>
             <div class="value">\${escapeHtml(value)}</div>
           </div>
+        \`).join('');
+      }
+
+      function renderInsights(insights) {
+        const sections = [
+          ['Work on now', 'What should get your attention first.', insights.workOnNow],
+          ['Deprioritise', 'Safe to push back for now.', insights.deprioritise],
+          ['Delegate away', 'Good candidates to hand off or isolate.', insights.delegateAway],
+        ];
+
+        insightsEl.innerHTML = sections.map(([title, summary, items]) => \`
+          <article class="card insight">
+            <h2>\${escapeHtml(title)}</h2>
+            <div class="summary">\${escapeHtml(summary)}</div>
+            <ul>
+              \${(items.length ? items : [{ title: 'None right now', priority: '', status: '' }]).slice(0, 4).map((item) => \`
+                <li>
+                  \${escapeHtml(item.title)}
+                  \${item.priority ? \`<span> · P\${escapeHtml(item.priority)} · \${escapeHtml(statusLabel[item.status] || item.status)}</span>\` : ''}
+                </li>
+              \`).join('')}
+            </ul>
+          </article>
         \`).join('');
       }
 
@@ -638,6 +829,7 @@ function renderPage(): string {
 
         window.__items = itemsResponse.items;
         renderStats(summaryResponse.summary);
+        renderInsights(summaryResponse.insights);
         renderItems(itemsResponse.items);
         liveStatus.textContent = 'Live';
         lastUpdated.textContent = new Intl.DateTimeFormat('en-GB', {
@@ -739,7 +931,8 @@ app.get("/api/items", async (c) => {
 
 app.get("/api/summary", async (c) => {
   const db = getDb();
-  return c.json({ summary: await getSummary(db) });
+  const [summary, insights] = await Promise.all([getSummary(db), getInsights(db)]);
+  return c.json({ summary, insights });
 });
 
 app.post("/api/items", async (c) => {
@@ -839,8 +1032,8 @@ app.post("/api/tool", async (c) => {
   const db = getDb();
 
   if (action === "review") {
-    const [items, summary] = await Promise.all([listItems(db), getSummary(db)]);
-    return c.json({ action, items, summary });
+    const [items, summary, insights] = await Promise.all([listItems(db), getSummary(db), getInsights(db)]);
+    return c.json({ action, items, summary, insights });
   }
 
   if (action === "summary") {
@@ -926,6 +1119,7 @@ app.get("/", (c) => c.html(renderPage()));
 app.notFound((c) => c.json({ error: "not found" }, 404));
 
 const env = loadEnv();
+await ensureSchema(getDb());
 Bun.serve({
   port: env.port,
   fetch: app.fetch,

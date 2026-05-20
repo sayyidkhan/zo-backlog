@@ -5,6 +5,7 @@
 - Turso stores backlog data
 - Backend service handles the tool-first API
 - Zo UI is the review surface, served from `/`
+- The backend also computes simple decisioning: work on now, deprioritise, and delegate away
 - GitHub stores code, schema, and decisions
 
 ## Initial API

@@ -10,6 +10,7 @@
 ## Supported actions
 
 - `review` - returns the backlog list and summary in one response.
+- `review` - returns the backlog list, summary, and recommendation insights in one response.
 - `summary` - returns counts only.
 - `list` - returns backlog items, optionally filtered by status.
 - `get` - returns one item by id.
@@ -33,5 +34,6 @@
 ## Typical usage
 
 - Use `review` to inspect the current backlog state.
+- Use the recommendation insights to decide what to work on now, what to deprioritise, and what to delegate away.
 - Use `create` and `update` for backlog management.
 - Use the existing review UI at `/` for manual triage.
