@@ -13,6 +13,13 @@ type BacklogItem = {
   updatedAt: string;
 };
 
+type BacklogSummary = {
+  totalItems: number;
+  openItems: number;
+  blockedItems: number;
+  doneItems: number;
+};
+
 const STATUSES = ["todo", "doing", "blocked", "done"] as const;
 type Status = (typeof STATUSES)[number];
 
@@ -46,6 +53,181 @@ function normalizePriority(value: unknown): number | null {
   }
 
   return value;
+}
+
+function normalizeText(value: unknown): string | null {
+  if (value === null) {
+    return null;
+  }
+
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  return value.trim();
+}
+
+async function listItems(db: ReturnType<typeof getDb>, status?: Status) {
+  const result = await db.execute({
+    sql: status
+      ? `select id, title, description, status, priority, created_at, updated_at
+         from backlog_items
+         where status = ?
+         order by datetime(updated_at) desc, datetime(created_at) desc`
+      : `select id, title, description, status, priority, created_at, updated_at
+         from backlog_items
+         order by datetime(updated_at) desc, datetime(created_at) desc`,
+    args: status ? [status] : [],
+  });
+
+  return result.rows.map((row) => rowToItem(row));
+}
+
+async function getItemById(db: ReturnType<typeof getDb>, id: string) {
+  const result = await db.execute({
+    sql: `select id, title, description, status, priority, created_at, updated_at
+          from backlog_items
+          where id = ?`,
+    args: [id],
+  });
+
+  const row = result.rows[0];
+  return row ? rowToItem(row) : null;
+}
+
+async function getSummary(db: ReturnType<typeof getDb>): Promise<BacklogSummary> {
+  const result = await db.execute(
+    `select
+      count(*) as total_items,
+      sum(case when status != 'done' then 1 else 0 end) as open_items,
+      sum(case when status = 'blocked' then 1 else 0 end) as blocked_items,
+      sum(case when status = 'done' then 1 else 0 end) as done_items
+     from backlog_items`
+  );
+
+  const row = result.rows[0] ?? {};
+  return {
+    totalItems: Number(row.total_items ?? 0),
+    openItems: Number(row.open_items ?? 0),
+    blockedItems: Number(row.blocked_items ?? 0),
+    doneItems: Number(row.done_items ?? 0),
+  };
+}
+
+async function createItem(
+  db: ReturnType<typeof getDb>,
+  input: { title: string; description?: unknown; priority?: unknown; status?: unknown }
+) {
+  const description = normalizeText(input.description);
+  const priority = normalizePriority(input.priority) ?? 2;
+  const status =
+    input.status === undefined
+      ? "todo"
+      : typeof input.status === "string" && isStatus(input.status)
+        ? input.status
+        : null;
+
+  if (status === null) {
+    return { error: "invalid status", statusCode: 400 as const };
+  }
+
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+
+  await db.execute({
+    sql: `insert into backlog_items (
+      id, title, description, status, priority, created_at, updated_at
+    ) values (?, ?, ?, ?, ?, ?, ?)`,
+    args: [id, input.title, description, status, priority, now, now],
+  });
+
+  return {
+    item: {
+      id,
+      title: input.title,
+      description,
+      status,
+      priority,
+      createdAt: now,
+      updatedAt: now,
+    } satisfies BacklogItem,
+  };
+}
+
+async function updateItem(
+  db: ReturnType<typeof getDb>,
+  id: string,
+  body: {
+    title?: unknown;
+    description?: unknown;
+    status?: unknown;
+    priority?: unknown;
+  }
+) {
+  const updates: string[] = [];
+  const args: InValue[] = [];
+
+  if (typeof body.title === "string") {
+    updates.push("title = ?");
+    args.push(body.title.trim());
+  }
+
+  if (body.description === null) {
+    updates.push("description = null");
+  } else if (typeof body.description === "string") {
+    updates.push("description = ?");
+    args.push(body.description.trim());
+  }
+
+  if (typeof body.status === "string") {
+    const status = body.status.trim();
+    if (!isStatus(status)) {
+      return { error: "invalid status", statusCode: 400 as const };
+    }
+    updates.push("status = ?");
+    args.push(status);
+  }
+
+  if (body.priority !== undefined) {
+    const priority = normalizePriority(body.priority);
+    if (priority == null) {
+      return { error: "invalid priority", statusCode: 400 as const };
+    }
+    updates.push("priority = ?");
+    args.push(priority);
+  }
+
+  if (updates.length === 0) {
+    return { error: "no valid fields to update", statusCode: 400 as const };
+  }
+
+  updates.push("updated_at = ?");
+  args.push(new Date().toISOString());
+  args.push(id);
+
+  const result = await db.execute({
+    sql: `update backlog_items set ${updates.join(", ")} where id = ?`,
+    args,
+  });
+
+  if (result.rowsAffected === 0) {
+    return { error: "not found", statusCode: 404 as const };
+  }
+
+  return { ok: true };
+}
+
+async function deleteItem(db: ReturnType<typeof getDb>, id: string) {
+  const result = await db.execute({
+    sql: "delete from backlog_items where id = ?",
+    args: [id],
+  });
+
+  if (result.rowsAffected === 0) {
+    return { error: "not found", statusCode: 404 as const };
+  }
+
+  return { ok: true };
 }
 
 function renderPage(): string {
@@ -521,48 +703,19 @@ app.get("/api/items", async (c) => {
   }
 
   const db = getDb();
-  const result = await db.execute({
-    sql: status
-      ? `select id, title, description, status, priority, created_at, updated_at
-         from backlog_items
-         where status = ?
-         order by datetime(updated_at) desc, datetime(created_at) desc`
-      : `select id, title, description, status, priority, created_at, updated_at
-         from backlog_items
-         order by datetime(updated_at) desc, datetime(created_at) desc`,
-    args: status ? [status] : [],
-  });
-
-  const items: BacklogItem[] = result.rows.map((row) => rowToItem(row));
+  const items = await listItems(db, isStatus(status) ? status : undefined);
 
   return c.json({ items });
 });
 
 app.get("/api/summary", async (c) => {
   const db = getDb();
-  const result = await db.execute(
-    `select
-      count(*) as total_items,
-      sum(case when status != 'done' then 1 else 0 end) as open_items,
-      sum(case when status = 'blocked' then 1 else 0 end) as blocked_items,
-      sum(case when status = 'done' then 1 else 0 end) as done_items
-     from backlog_items`
-  );
-
-  const row = result.rows[0] ?? {};
-  return c.json({
-    summary: {
-      totalItems: Number(row.total_items ?? 0),
-      openItems: Number(row.open_items ?? 0),
-      blockedItems: Number(row.blocked_items ?? 0),
-      doneItems: Number(row.done_items ?? 0),
-    },
-  });
+  return c.json({ summary: await getSummary(db) });
 });
 
 app.post("/api/items", async (c) => {
   const body = (await c.req.json().catch(() => null)) as
-    | { title?: unknown; description?: unknown; priority?: unknown }
+    | { title?: unknown; description?: unknown; priority?: unknown; status?: unknown }
     | null;
 
   const title = typeof body?.title === "string" ? body.title.trim() : "";
@@ -570,51 +723,29 @@ app.post("/api/items", async (c) => {
     return c.json({ error: "title is required" }, 400);
   }
 
-  const description =
-    typeof body?.description === "string" ? body.description.trim() : null;
-  const priority = normalizePriority(body?.priority) ?? 2;
-  const now = new Date().toISOString();
-  const id = crypto.randomUUID();
-
   const db = getDb();
-  await db.execute({
-    sql: `insert into backlog_items (
-      id, title, description, status, priority, created_at, updated_at
-    ) values (?, ?, ?, 'todo', ?, ?, ?)`,
-    args: [id, title, description, priority, now, now],
+  const result = await createItem(db, {
+    title,
+    description: body?.description,
+    priority: body?.priority,
+    status: body?.status,
   });
 
-  return c.json(
-    {
-      item: {
-        id,
-        title,
-        description,
-        status: "todo",
-        priority,
-        createdAt: now,
-        updatedAt: now,
-      },
-    },
-    201
-  );
+  if ("error" in result) {
+    return c.json({ error: result.error }, result.statusCode);
+  }
+
+  return c.json(result, 201);
 });
 
 app.get("/api/items/:id", async (c) => {
   const db = getDb();
-  const id = c.req.param("id");
-  const result = await db.execute({
-    sql: `select id, title, description, status, priority, created_at, updated_at
-          from backlog_items
-          where id = ?`,
-    args: [id],
-  });
-
-  if (!result.rows[0]) {
+  const item = await getItemById(db, c.req.param("id"));
+  if (!item) {
     return c.json({ error: "not found" }, 404);
   }
 
-  return c.json({ item: rowToItem(result.rows[0]) });
+  return c.json({ item });
 });
 
 app.patch("/api/items/:id", async (c) => {
@@ -627,71 +758,128 @@ app.patch("/api/items/:id", async (c) => {
       }
     | null;
 
-  const updates: string[] = [];
-  const args: InValue[] = [];
-
-  if (typeof body?.title === "string") {
-    updates.push("title = ?");
-    args.push(body.title.trim());
-  }
-
-  if (typeof body?.description === "string") {
-    updates.push("description = ?");
-    args.push(body.description.trim());
-  } else if (body?.description === null) {
-    updates.push("description = null");
-  }
-
-  if (typeof body?.status === "string") {
-    const status = body.status.trim();
-    if (!isStatus(status)) {
-      return c.json({ error: "invalid status" }, 400);
-    }
-    updates.push("status = ?");
-    args.push(status);
-  }
-
-  const priority = normalizePriority(body?.priority);
-  if (priority != null) {
-    updates.push("priority = ?");
-    args.push(priority);
-  } else if (body?.priority !== undefined) {
-    return c.json({ error: "invalid priority" }, 400);
-  }
-
-  if (updates.length === 0) {
-    return c.json({ error: "no valid fields to update" }, 400);
-  }
-
-  updates.push("updated_at = ?");
-  args.push(new Date().toISOString());
-  args.push(c.req.param("id"));
-
   const db = getDb();
-  const result = await db.execute({
-    sql: `update backlog_items set ${updates.join(", ")} where id = ?`,
-    args,
-  });
-
-  if (result.rowsAffected === 0) {
-    return c.json({ error: "not found" }, 404);
+  const result = await updateItem(db, c.req.param("id"), body ?? {});
+  if ("error" in result) {
+    return c.json({ error: result.error }, result.statusCode);
   }
 
-  return c.json({ ok: true });
+  return c.json(result);
 });
 
 app.delete("/api/items/:id", async (c) => {
   const db = getDb();
-  const result = await db.execute({
-    sql: "delete from backlog_items where id = ?",
-    args: [c.req.param("id")],
-  });
-
-  if (result.rowsAffected === 0) {
-    return c.json({ error: "not found" }, 404);
+  const result = await deleteItem(db, c.req.param("id"));
+  if ("error" in result) {
+    return c.json({ error: result.error }, result.statusCode);
   }
 
-  return c.json({ ok: true });
+  return c.json(result);
+});
+
+app.get("/api/tool", (c) =>
+  c.json({
+    name: "zo-backlog",
+    description: "Tool-first backlog backend for Zo",
+    actions: ["review", "summary", "list", "get", "create", "update", "delete"],
+  })
+);
+
+app.post("/api/tool", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as
+    | {
+        action?: unknown;
+        id?: unknown;
+        title?: unknown;
+        description?: unknown;
+        status?: unknown;
+        priority?: unknown;
+      }
+    | null;
+
+  const action = typeof body?.action === "string" ? body.action.trim() : "";
+  const db = getDb();
+
+  if (action === "review") {
+    const [items, summary] = await Promise.all([listItems(db), getSummary(db)]);
+    return c.json({ action, items, summary });
+  }
+
+  if (action === "summary") {
+    return c.json({ action, summary: await getSummary(db) });
+  }
+
+  if (action === "list") {
+    const status = typeof body?.status === "string" && isStatus(body.status) ? body.status : undefined;
+    if (body?.status !== undefined && status === undefined) {
+      return c.json({ error: "invalid status filter" }, 400);
+    }
+    return c.json({ action, items: await listItems(db, status) });
+  }
+
+  if (action === "get") {
+    const id = typeof body?.id === "string" ? body.id.trim() : "";
+    if (!id) {
+      return c.json({ error: "id is required" }, 400);
+    }
+    const item = await getItemById(db, id);
+    if (!item) {
+      return c.json({ error: "not found" }, 404);
+    }
+    return c.json({ action, item });
+  }
+
+  if (action === "create") {
+    const title = typeof body?.title === "string" ? body.title.trim() : "";
+    if (!title) {
+      return c.json({ error: "title is required" }, 400);
+    }
+    const result = await createItem(db, {
+      title,
+      description: body?.description,
+      status: body?.status,
+      priority: body?.priority,
+    });
+
+    if ("error" in result) {
+      return c.json({ error: result.error }, result.statusCode);
+    }
+
+    return c.json({ action, ...result }, 201);
+  }
+
+  if (action === "update") {
+    const id = typeof body?.id === "string" ? body.id.trim() : "";
+    if (!id) {
+      return c.json({ error: "id is required" }, 400);
+    }
+    const result = await updateItem(db, id, body ?? {});
+    if ("error" in result) {
+      return c.json({ error: result.error }, result.statusCode);
+    }
+    const item = await getItemById(db, id);
+    return c.json({ action, ...result, item });
+  }
+
+  if (action === "delete") {
+    const id = typeof body?.id === "string" ? body.id.trim() : "";
+    if (!id) {
+      return c.json({ error: "id is required" }, 400);
+    }
+    const result = await deleteItem(db, id);
+    if ("error" in result) {
+      return c.json({ error: result.error }, result.statusCode);
+    }
+    return c.json({ action, ...result });
+  }
+
+  return c.json(
+    {
+      error: "invalid action",
+      allowedActions: ["review", "summary", "list", "get", "create", "update", "delete"],
+    },
+    400
+  );
 });
 
 app.get("/", (c) => c.html(renderPage()));

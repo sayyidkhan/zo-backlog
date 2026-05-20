@@ -5,8 +5,8 @@ MVP backlog app for Zo.
 ## Structure
 
 - `package.json` - workspace scripts and dependencies
-- `backend/src/` - runnable API server
-- `backend/` - backend service and agent logic
+- `backend/src/` - runnable API server and tool actions
+- `backend/` - backend service logic
 - `frontend/` - reserved for future UI expansion
 - `migrations/` - database schema changes
 - `docs/` - design notes and decisions
@@ -28,6 +28,8 @@ bun run dev
 ## What it does
 
 - `GET /` serves the review UI
+- `GET /api/tool` describes the tool contract
+- `POST /api/tool` runs review, list, get, create, update, delete, and summary actions
 - `GET /api/items` lists backlog items
 - `POST /api/items` creates a backlog item
 - `GET /api/items/:id` fetches one item

@@ -2,8 +2,8 @@
 
 ## 2026-05-20
 
-- Added a live review UI at `/` for triage and editing
-- Added `GET /api/summary` for dashboard counts
-- Added `DELETE /api/items/:id`
+- Refactored the backend into a tool-first API for Zo
+- Added `GET /api/tool` and `POST /api/tool` for review and CRUD actions
+- Kept the live review UI at `/` for triage and editing
 - Tightened status and priority validation on writes
 - Updated repo docs to reflect the MVP shape

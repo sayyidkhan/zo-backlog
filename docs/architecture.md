@@ -3,7 +3,7 @@
 ## MVP
 
 - Turso stores backlog data
-- Backend service handles API and agent actions
+- Backend service handles the tool-first API
 - Zo UI is the review surface, served from `/`
 - GitHub stores code, schema, and decisions
 
@@ -11,6 +11,8 @@
 
 - `GET /`
 - `GET /health`
+- `GET /api/tool`
+- `POST /api/tool`
 - `GET /api/items`
 - `GET /api/summary`
 - `POST /api/items`
