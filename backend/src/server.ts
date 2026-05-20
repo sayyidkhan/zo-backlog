@@ -7,6 +7,7 @@ type BacklogItem = {
   id: string;
   title: string;
   description: string | null;
+  additionalRemarks: string | null;
   status: string;
   priority: number;
   createdAt: string;
@@ -32,6 +33,7 @@ function rowToItem(row: Record<string, unknown>): BacklogItem {
     id: String(row.id),
     title: String(row.title),
     description: row.description == null ? null : String(row.description),
+    additionalRemarks: row.additional_remarks == null ? null : String(row.additional_remarks),
     status: String(row.status),
     priority: Number(row.priority),
     createdAt: String(row.created_at),
@@ -70,11 +72,11 @@ function normalizeText(value: unknown): string | null {
 async function listItems(db: ReturnType<typeof getDb>, status?: Status) {
   const result = await db.execute({
     sql: status
-      ? `select id, title, description, status, priority, created_at, updated_at
+      ? `select id, title, description, additional_remarks, status, priority, created_at, updated_at
          from backlog_items
          where status = ?
          order by datetime(updated_at) desc, datetime(created_at) desc`
-      : `select id, title, description, status, priority, created_at, updated_at
+      : `select id, title, description, additional_remarks, status, priority, created_at, updated_at
          from backlog_items
          order by datetime(updated_at) desc, datetime(created_at) desc`,
     args: status ? [status] : [],
@@ -85,7 +87,7 @@ async function listItems(db: ReturnType<typeof getDb>, status?: Status) {
 
 async function getItemById(db: ReturnType<typeof getDb>, id: string) {
   const result = await db.execute({
-    sql: `select id, title, description, status, priority, created_at, updated_at
+    sql: `select id, title, description, additional_remarks, status, priority, created_at, updated_at
           from backlog_items
           where id = ?`,
     args: [id],
@@ -116,9 +118,16 @@ async function getSummary(db: ReturnType<typeof getDb>): Promise<BacklogSummary>
 
 async function createItem(
   db: ReturnType<typeof getDb>,
-  input: { title: string; description?: unknown; priority?: unknown; status?: unknown }
+  input: {
+    title: string;
+    description?: unknown;
+    additionalRemarks?: unknown;
+    priority?: unknown;
+    status?: unknown;
+  }
 ) {
   const description = normalizeText(input.description);
+  const additionalRemarks = normalizeText(input.additionalRemarks);
   const priority = normalizePriority(input.priority) ?? 2;
   const status =
     input.status === undefined
@@ -136,9 +145,9 @@ async function createItem(
 
   await db.execute({
     sql: `insert into backlog_items (
-      id, title, description, status, priority, created_at, updated_at
-    ) values (?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, input.title, description, status, priority, now, now],
+      id, title, description, additional_remarks, status, priority, created_at, updated_at
+    ) values (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [id, input.title, description, additionalRemarks, status, priority, now, now],
   });
 
   return {
@@ -146,6 +155,7 @@ async function createItem(
       id,
       title: input.title,
       description,
+      additionalRemarks,
       status,
       priority,
       createdAt: now,
@@ -160,6 +170,7 @@ async function updateItem(
   body: {
     title?: unknown;
     description?: unknown;
+    additionalRemarks?: unknown;
     status?: unknown;
     priority?: unknown;
   }
@@ -177,6 +188,13 @@ async function updateItem(
   } else if (typeof body.description === "string") {
     updates.push("description = ?");
     args.push(body.description.trim());
+  }
+
+  if (body.additionalRemarks === null) {
+    updates.push("additional_remarks = null");
+  } else if (typeof body.additionalRemarks === "string") {
+    updates.push("additional_remarks = ?");
+    args.push(body.additionalRemarks.trim());
   }
 
   if (typeof body.status === "string") {
@@ -444,6 +462,10 @@ function renderPage(): string {
               Description
               <textarea name="description" placeholder="Notes, context, links, next steps…"></textarea>
             </label>
+            <label>
+              Additional remarks
+              <textarea name="additionalRemarks" placeholder="Anything extra to carry with the item?"></textarea>
+            </label>
             <div class="toolbar">
               <label style="flex:1 1 140px;">
                 Priority
@@ -578,6 +600,10 @@ function renderPage(): string {
               Description
               <textarea data-field="description">\${escapeHtml(item.description || '')}</textarea>
             </label>
+            <label>
+              Additional remarks
+              <textarea data-field="additionalRemarks">\${escapeHtml(item.additionalRemarks || '')}</textarea>
+            </label>
             <div class="item-actions">
               <label style="flex: 1 1 180px;">
                 Status
@@ -629,6 +655,7 @@ function renderPage(): string {
             body: JSON.stringify({
               title: formData.get('title'),
               description: formData.get('description'),
+              additionalRemarks: formData.get('additionalRemarks'),
               priority: Number(formData.get('priority')),
             }),
           });
@@ -667,6 +694,7 @@ function renderPage(): string {
 
         if (button.dataset.action === 'save') {
           const description = card.querySelector('[data-field="description"]').value;
+          const additionalRemarks = card.querySelector('[data-field="additionalRemarks"]').value;
           const status = card.querySelector('[data-field="status"]').value;
           const priority = Number(card.querySelector('[data-field="priority"]').value);
           try {
@@ -675,6 +703,7 @@ function renderPage(): string {
               method: 'PATCH',
               body: JSON.stringify({
                 description,
+                additionalRemarks,
                 status,
                 priority,
               }),
@@ -715,7 +744,13 @@ app.get("/api/summary", async (c) => {
 
 app.post("/api/items", async (c) => {
   const body = (await c.req.json().catch(() => null)) as
-    | { title?: unknown; description?: unknown; priority?: unknown; status?: unknown }
+    | {
+        title?: unknown;
+        description?: unknown;
+        additionalRemarks?: unknown;
+        priority?: unknown;
+        status?: unknown;
+      }
     | null;
 
   const title = typeof body?.title === "string" ? body.title.trim() : "";
@@ -727,6 +762,7 @@ app.post("/api/items", async (c) => {
   const result = await createItem(db, {
     title,
     description: body?.description,
+    additionalRemarks: body?.additionalRemarks,
     priority: body?.priority,
     status: body?.status,
   });
@@ -753,6 +789,7 @@ app.patch("/api/items/:id", async (c) => {
     | {
         title?: unknown;
         description?: unknown;
+        additionalRemarks?: unknown;
         status?: unknown;
         priority?: unknown;
       }
@@ -792,6 +829,7 @@ app.post("/api/tool", async (c) => {
         id?: unknown;
         title?: unknown;
         description?: unknown;
+        additionalRemarks?: unknown;
         status?: unknown;
         priority?: unknown;
       }
@@ -837,6 +875,7 @@ app.post("/api/tool", async (c) => {
     const result = await createItem(db, {
       title,
       description: body?.description,
+      additionalRemarks: body?.additionalRemarks,
       status: body?.status,
       priority: body?.priority,
     });

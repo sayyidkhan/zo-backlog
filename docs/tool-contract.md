@@ -24,6 +24,7 @@
   "action": "create",
   "title": "Refactor onboarding flow",
   "description": "Reduce steps and remove friction",
+  "additionalRemarks": "Keep the implementation local-first",
   "priority": 2,
   "status": "todo"
 }

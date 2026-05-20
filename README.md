@@ -36,3 +36,16 @@ bun run dev
 - `PATCH /api/items/:id` updates an item
 - `DELETE /api/items/:id` removes an item
 - `GET /api/summary` returns the dashboard counts
+
+## Schema
+
+`backlog_items`
+
+- `id` - primary key
+- `title` - item title
+- `description` - main notes
+- `additional_remarks` - extra context or follow-up notes
+- `status` - `todo`, `doing`, `blocked`, `done`
+- `priority` - `1` to `4`
+- `created_at` - ISO timestamp
+- `updated_at` - ISO timestamp

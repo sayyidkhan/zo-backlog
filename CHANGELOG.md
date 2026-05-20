@@ -7,3 +7,4 @@
 - Kept the live review UI at `/` for triage and editing
 - Tightened status and priority validation on writes
 - Updated repo docs to reflect the MVP shape
+- Added `additional_remarks` to the backlog schema, API, and review UI
