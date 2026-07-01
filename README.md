@@ -1,22 +1,90 @@
 # zo-backlog
 
-MVP backlog app for Zo.
+Private Zo backlog service with:
 
-## Structure
+- a review dashboard at `/`
+- an admin UI at `/admin`
+- Turso-backed registry for encrypted Notion account credentials and linked backlog definitions
+- Notion as the source of truth for backlog items
 
-- `package.json` - workspace scripts and dependencies
-- `backend/src/` - runnable API server and tool actions
-- `backend/` - backend service logic
-- `frontend/` - reserved for future UI expansion
-- `migrations/` - database schema changes
-- `docs/` - design notes and decisions
+## Current model
+
+`zo-backlog` no longer keeps multi-account backlog wiring in process env vars.
+
+Instead:
+
+- Turso stores:
+  - encrypted Notion account credentials
+  - linked backlog definitions
+  - default backlog flag
+  - per-backlog Notion mapping labels
+  - validation status for accounts/backlogs
+- Notion stores:
+  - the actual backlog items
+- app env stores only:
+  - Turso connection
+  - one app encryption key
+  - default mapping values used when you create new linked backlogs
+
+## Routes
+
+- `GET /` review dashboard
+- `GET /admin` admin UI for accounts and linked backlogs
+- `GET /health`
+- `GET /api/backlogs`
+- `GET /api/items`
+- `POST /api/items`
+- `GET /api/items/:id`
+- `PATCH /api/items/:id`
+- `DELETE /api/items/:id`
+- `GET /api/summary`
+- `GET /api/tool`
+- `POST /api/tool`
+- `GET /api/admin/state`
+- `POST /api/admin/accounts`
+- `PATCH /api/admin/accounts/:id`
+- `DELETE /api/admin/accounts/:id`
+- `POST /api/admin/accounts/:id/test`
+- `POST /api/admin/backlogs`
+- `PATCH /api/admin/backlogs/:id`
+- `DELETE /api/admin/backlogs/:id`
+- `POST /api/admin/backlogs/:id/default`
+- `POST /api/admin/backlogs/:id/test`
 
 ## Environment
 
-Use `file '.env.example'` as the template and set:
+Use `file '.env.example'` as the template.
+
+Required app env:
 
 - `TURSO_DATABASE_URL`
 - `TURSO_AUTH_TOKEN`
+- `APP_ENCRYPTION_KEY`
+
+Recommended default mapping env:
+
+- `NOTION_VERSION`
+- `NOTION_PROPERTY_*`
+- `NOTION_STATUS_*`
+- `NOTION_PRIORITY_*`
+
+These defaults are used when you create a new linked backlog from the admin UI. You can still override them per backlog inside the admin form.
+
+## Migration path
+
+The app supports a one-time bootstrap from the old env-only Notion setup.
+
+If Turso is empty on first boot and the legacy `NOTION_*` / `BACKLOG_*` variables are present:
+
+1. the app imports the old linked backlog config into Turso
+2. encrypts the stored Notion token values before writing them
+3. marks the imported backlog records as manageable from `/admin`
+
+After that, the intended operating model is:
+
+- manage accounts in `/admin`
+- manage linked backlog definitions in `/admin`
+- use `/` for daily review and backlog edits
 
 ## Run
 
@@ -25,35 +93,20 @@ bun install
 bun run dev
 ```
 
-## What it does
+## Verification
 
-- `GET /` serves the review UI
-- `GET /api/tool` describes the tool contract
-- `POST /api/tool` runs review, list, get, create, update, delete, and summary actions
-- `GET /api/items` lists backlog items
-- `POST /api/items` creates a backlog item
-- `GET /api/items/:id` fetches one item
-- `PATCH /api/items/:id` updates an item
-- `DELETE /api/items/:id` removes an item
-- `GET /api/summary` returns the dashboard counts plus recommendation insights
+```bash
+bun run check
+```
 
-## Schema
+## Notion expectations
 
-`backlog_items`
+Each linked Notion data source is expected to expose these logical fields:
 
-- `id` - primary key
-- `title` - item title
-- `description` - main notes
-- `additional_remarks` - extra context or follow-up notes
-- `status` - `todo`, `doing`, `blocked`, `done`
-- `priority` - `1` to `4`
-- `created_at` - ISO timestamp
-- `updated_at` - ISO timestamp
+- title
+- description
+- additional remarks
+- status
+- priority
 
-## Decisioning
-
-The review layer groups items into:
-
-- `work on now` - the items to tackle first
-- `deprioritise` - the items that can wait
-- `delegate away` - the items that are better handed off or isolated
+The exact property names and option labels can be set per backlog. The app uses the Notion page id as the backlog item id, and Notion `created_time` / `last_edited_time` as timestamps.

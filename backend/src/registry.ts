@@ -1,0 +1,1037 @@
+import type { Client } from "@libsql/client";
+import { decryptSecret, encryptSecret } from "./crypto";
+import { ensureSchema } from "./db";
+import {
+  defaultLabelForBacklog,
+  normalizeBacklogKey,
+  type AppEnv,
+  type BacklogConfig,
+  type NotionDefaults,
+  type NotionPriorityNames,
+  type NotionPropertyNames,
+  type NotionStatusNames,
+} from "./env";
+import { NotionBacklogStore } from "./notion-store";
+
+type RowRecord = Record<string, unknown>;
+
+export class RegistryError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "RegistryError";
+    this.status = status;
+  }
+}
+
+export type AdminAccount = {
+  id: string;
+  label: string;
+  workspaceName: string | null;
+  notionVersion: string;
+  backlogCount: number;
+  lastValidatedAt: string | null;
+  lastValidationOk: boolean | null;
+  lastValidationMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminBacklog = {
+  id: string;
+  key: string;
+  label: string;
+  notionAccountId: string;
+  notionAccountLabel: string;
+  notionDataSourceId: string;
+  isDefault: boolean;
+  notionProperties: NotionPropertyNames;
+  notionStatusNames: NotionStatusNames;
+  notionPriorityNames: NotionPriorityNames;
+  lastValidatedAt: string | null;
+  lastValidationOk: boolean | null;
+  lastValidationMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ReviewBacklog = {
+  id: string;
+  key: string;
+  label: string;
+  isDefault: boolean;
+};
+
+export type RuntimeBacklogSelection = {
+  cacheKey: string;
+  backlog: ReviewBacklog;
+  config: BacklogConfig;
+};
+
+type AccountRow = {
+  id: string;
+  label: string;
+  workspaceName: string | null;
+  tokenCiphertext: string;
+  notionVersion: string;
+  lastValidatedAt: string | null;
+  lastValidationOk: boolean | null;
+  lastValidationMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type BacklogRow = {
+  id: string;
+  key: string;
+  label: string;
+  notionAccountId: string;
+  notionDataSourceId: string;
+  isDefault: boolean;
+  notionProperties: NotionPropertyNames;
+  notionStatusNames: NotionStatusNames;
+  notionPriorityNames: NotionPriorityNames;
+  lastValidatedAt: string | null;
+  lastValidationOk: boolean | null;
+  lastValidationMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function readString(row: RowRecord, key: string): string {
+  const value = row[key];
+  return value == null ? "" : String(value);
+}
+
+function readNullableString(row: RowRecord, key: string): string | null {
+  const value = row[key];
+  if (value == null) {
+    return null;
+  }
+
+  const text = String(value);
+  return text ? text : null;
+}
+
+function readBoolean(row: RowRecord, key: string): boolean {
+  const value = row[key];
+  return value === 1 || value === "1" || value === true;
+}
+
+function readNullableBoolean(row: RowRecord, key: string): boolean | null {
+  const value = row[key];
+  if (value == null) {
+    return null;
+  }
+  return value === 1 || value === "1" || value === true;
+}
+
+function readNumber(row: RowRecord, key: string): number {
+  const value = Number(row[key] ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function sanitizeMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.trim().slice(0, 500) || "Unknown error";
+}
+
+function normalizeOptionalText(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function requireText(field: string, value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new RegistryError(400, `${field} is required`);
+  }
+
+  return value.trim();
+}
+
+function parseDefaultFlag(value: unknown): boolean {
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
+function propertyNamesFromRow(row: RowRecord): NotionPropertyNames {
+  return {
+    title: readString(row, "property_title"),
+    description: readString(row, "property_description"),
+    additionalRemarks: readString(row, "property_additional_remarks"),
+    status: readString(row, "property_status"),
+    priority: readString(row, "property_priority"),
+  };
+}
+
+function statusNamesFromRow(row: RowRecord): NotionStatusNames {
+  return {
+    todo: readString(row, "status_todo"),
+    doing: readString(row, "status_doing"),
+    blocked: readString(row, "status_blocked"),
+    done: readString(row, "status_done"),
+  };
+}
+
+function priorityNamesFromRow(row: RowRecord): NotionPriorityNames {
+  return {
+    1: readString(row, "priority_1"),
+    2: readString(row, "priority_2"),
+    3: readString(row, "priority_3"),
+    4: readString(row, "priority_4"),
+  };
+}
+
+function accountRowFromResult(row: RowRecord): AccountRow {
+  return {
+    id: readString(row, "id"),
+    label: readString(row, "label"),
+    workspaceName: readNullableString(row, "workspace_name"),
+    tokenCiphertext: readString(row, "token_ciphertext"),
+    notionVersion: readString(row, "notion_version"),
+    lastValidatedAt: readNullableString(row, "last_validated_at"),
+    lastValidationOk: readNullableBoolean(row, "last_validation_ok"),
+    lastValidationMessage: readNullableString(row, "last_validation_message"),
+    createdAt: readString(row, "created_at"),
+    updatedAt: readString(row, "updated_at"),
+  };
+}
+
+function backlogRowFromResult(row: RowRecord): BacklogRow {
+  return {
+    id: readString(row, "id"),
+    key: readString(row, "key"),
+    label: readString(row, "label"),
+    notionAccountId: readString(row, "notion_account_id"),
+    notionDataSourceId: readString(row, "notion_data_source_id"),
+    isDefault: readBoolean(row, "is_default"),
+    notionProperties: propertyNamesFromRow(row),
+    notionStatusNames: statusNamesFromRow(row),
+    notionPriorityNames: priorityNamesFromRow(row),
+    lastValidatedAt: readNullableString(row, "last_validated_at"),
+    lastValidationOk: readNullableBoolean(row, "last_validation_ok"),
+    lastValidationMessage: readNullableString(row, "last_validation_message"),
+    createdAt: readString(row, "created_at"),
+    updatedAt: readString(row, "updated_at"),
+  };
+}
+
+function adminAccountFromRow(row: RowRecord): AdminAccount {
+  return {
+    id: readString(row, "id"),
+    label: readString(row, "label"),
+    workspaceName: readNullableString(row, "workspace_name"),
+    notionVersion: readString(row, "notion_version"),
+    backlogCount: readNumber(row, "backlog_count"),
+    lastValidatedAt: readNullableString(row, "last_validated_at"),
+    lastValidationOk: readNullableBoolean(row, "last_validation_ok"),
+    lastValidationMessage: readNullableString(row, "last_validation_message"),
+    createdAt: readString(row, "created_at"),
+    updatedAt: readString(row, "updated_at"),
+  };
+}
+
+function reviewBacklogFromRow(row: RowRecord): ReviewBacklog {
+  return {
+    id: readString(row, "id"),
+    key: readString(row, "key"),
+    label: readString(row, "label"),
+    isDefault: readBoolean(row, "is_default"),
+  };
+}
+
+function adminBacklogFromRow(row: RowRecord): AdminBacklog {
+  return {
+    id: readString(row, "id"),
+    key: readString(row, "key"),
+    label: readString(row, "label"),
+    notionAccountId: readString(row, "notion_account_id"),
+    notionAccountLabel: readString(row, "account_label"),
+    notionDataSourceId: readString(row, "notion_data_source_id"),
+    isDefault: readBoolean(row, "is_default"),
+    notionProperties: propertyNamesFromRow(row),
+    notionStatusNames: statusNamesFromRow(row),
+    notionPriorityNames: priorityNamesFromRow(row),
+    lastValidatedAt: readNullableString(row, "last_validated_at"),
+    lastValidationOk: readNullableBoolean(row, "last_validation_ok"),
+    lastValidationMessage: readNullableString(row, "last_validation_message"),
+    createdAt: readString(row, "created_at"),
+    updatedAt: readString(row, "updated_at"),
+  };
+}
+
+function applyMappingDefaults(
+  input: Record<string, unknown>,
+  defaults: NotionDefaults
+): {
+  notionProperties: NotionPropertyNames;
+  notionStatusNames: NotionStatusNames;
+  notionPriorityNames: NotionPriorityNames;
+} {
+  return {
+    notionProperties: {
+      title: normalizeOptionalText(input.propertyTitle) ?? defaults.notionProperties.title,
+      description: normalizeOptionalText(input.propertyDescription) ?? defaults.notionProperties.description,
+      additionalRemarks:
+        normalizeOptionalText(input.propertyAdditionalRemarks) ?? defaults.notionProperties.additionalRemarks,
+      status: normalizeOptionalText(input.propertyStatus) ?? defaults.notionProperties.status,
+      priority: normalizeOptionalText(input.propertyPriority) ?? defaults.notionProperties.priority,
+    },
+    notionStatusNames: {
+      todo: normalizeOptionalText(input.statusTodo) ?? defaults.notionStatusNames.todo,
+      doing: normalizeOptionalText(input.statusDoing) ?? defaults.notionStatusNames.doing,
+      blocked: normalizeOptionalText(input.statusBlocked) ?? defaults.notionStatusNames.blocked,
+      done: normalizeOptionalText(input.statusDone) ?? defaults.notionStatusNames.done,
+    },
+    notionPriorityNames: {
+      1: normalizeOptionalText(input.priority1) ?? defaults.notionPriorityNames[1],
+      2: normalizeOptionalText(input.priority2) ?? defaults.notionPriorityNames[2],
+      3: normalizeOptionalText(input.priority3) ?? defaults.notionPriorityNames[3],
+      4: normalizeOptionalText(input.priority4) ?? defaults.notionPriorityNames[4],
+    },
+  };
+}
+
+export class RegistryStore {
+  constructor(
+    private readonly db: Client,
+    private readonly env: AppEnv
+  ) {}
+
+  async init(): Promise<void> {
+    await ensureSchema(this.db);
+    await this.bootstrapFromLegacyEnv();
+    await this.ensureDefaultBacklog();
+  }
+
+  async getAdminState(): Promise<{
+    defaults: NotionDefaults;
+    accounts: AdminAccount[];
+    backlogs: AdminBacklog[];
+  }> {
+    return {
+      defaults: this.env.notionDefaults,
+      accounts: await this.listAccounts(),
+      backlogs: await this.listBacklogs(),
+    };
+  }
+
+  async getBacklogOverview(): Promise<{ defaultBacklogKey: string | null; backlogs: ReviewBacklog[] }> {
+    const backlogs = await this.listReviewBacklogs();
+    const defaultBacklog = backlogs.find((backlog) => backlog.isDefault) ?? null;
+    return {
+      defaultBacklogKey: defaultBacklog?.key ?? null,
+      backlogs,
+    };
+  }
+
+  async backlogCount(): Promise<number> {
+    const result = await this.db.execute("select count(*) as count from notion_backlogs");
+    return readNumber(result.rows[0] as RowRecord, "count");
+  }
+
+  async listAccounts(): Promise<AdminAccount[]> {
+    const result = await this.db.execute(`
+      select
+        a.*,
+        (
+          select count(*)
+          from notion_backlogs b
+          where b.notion_account_id = a.id
+        ) as backlog_count
+      from notion_accounts a
+      order by datetime(a.updated_at) desc, datetime(a.created_at) desc
+    `);
+
+    return result.rows.map((row) => adminAccountFromRow(row as RowRecord));
+  }
+
+  async createAccount(input: Record<string, unknown>): Promise<AdminAccount> {
+    const label = requireText("label", input.label);
+    const notionToken = requireText("notionToken", input.notionToken);
+    const workspaceName = normalizeOptionalText(input.workspaceName);
+    const notionVersion = normalizeOptionalText(input.notionVersion) ?? this.env.notionDefaults.notionVersion;
+    const now = nowIso();
+    const id = crypto.randomUUID();
+
+    await this.db.execute({
+      sql: `insert into notion_accounts (
+        id, label, workspace_name, token_ciphertext, notion_version,
+        last_validated_at, last_validation_ok, last_validation_message, created_at, updated_at
+      ) values (?, ?, ?, ?, ?, null, null, null, ?, ?)`,
+      args: [
+        id,
+        label,
+        workspaceName,
+        encryptSecret(this.env.appEncryptionKey, notionToken),
+        notionVersion,
+        now,
+        now,
+      ],
+    });
+
+    return this.requireAdminAccount(id);
+  }
+
+  async updateAccount(id: string, input: Record<string, unknown>): Promise<AdminAccount> {
+    const existing = await this.getAccountRow(id);
+    if (!existing) {
+      throw new RegistryError(404, "account not found");
+    }
+
+    const updates: string[] = [];
+    const args: Array<string | number | null> = [];
+
+    if (input.label !== undefined) {
+      updates.push("label = ?");
+      args.push(requireText("label", input.label));
+    }
+
+    if (input.workspaceName !== undefined) {
+      updates.push("workspace_name = ?");
+      args.push(normalizeOptionalText(input.workspaceName));
+    }
+
+    if (input.notionVersion !== undefined) {
+      updates.push("notion_version = ?");
+      args.push(normalizeOptionalText(input.notionVersion) ?? this.env.notionDefaults.notionVersion);
+    }
+
+    if (input.notionToken !== undefined) {
+      const notionToken = requireText("notionToken", input.notionToken);
+      updates.push("token_ciphertext = ?");
+      args.push(encryptSecret(this.env.appEncryptionKey, notionToken));
+      updates.push("last_validated_at = null");
+      updates.push("last_validation_ok = null");
+      updates.push("last_validation_message = null");
+    }
+
+    if (!updates.length) {
+      throw new RegistryError(400, "no account fields to update");
+    }
+
+    updates.push("updated_at = ?");
+    args.push(nowIso());
+    args.push(id);
+
+    await this.db.execute({
+      sql: `update notion_accounts set ${updates.join(", ")} where id = ?`,
+      args,
+    });
+
+    return this.requireAdminAccount(id);
+  }
+
+  async deleteAccount(id: string): Promise<void> {
+    const linked = await this.db.execute({
+      sql: "select count(*) as count from notion_backlogs where notion_account_id = ?",
+      args: [id],
+    });
+
+    if (readNumber(linked.rows[0] as RowRecord, "count") > 0) {
+      throw new RegistryError(409, "remove or move linked backlogs before deleting this account");
+    }
+
+    const result = await this.db.execute({
+      sql: "delete from notion_accounts where id = ?",
+      args: [id],
+    });
+
+    if (!result.rowsAffected) {
+      throw new RegistryError(404, "account not found");
+    }
+  }
+
+  async testAccount(id: string): Promise<{ ok: boolean; message: string }> {
+    const account = await this.getAccountRow(id);
+    if (!account) {
+      throw new RegistryError(404, "account not found");
+    }
+
+    try {
+      const token = decryptSecret(this.env.appEncryptionKey, account.tokenCiphertext);
+      const response = await this.requestNotion(token, account.notionVersion, "/users/me");
+      const actor = response.name && typeof response.name === "string" ? response.name : "Notion connection";
+      const message = `Connection ok: ${actor}`;
+      await this.setAccountValidation(id, true, message);
+      return { ok: true, message };
+    } catch (error) {
+      const message = sanitizeMessage(error);
+      await this.setAccountValidation(id, false, message);
+      return { ok: false, message };
+    }
+  }
+
+  async listBacklogs(): Promise<AdminBacklog[]> {
+    const result = await this.db.execute(`
+      select
+        b.*,
+        a.label as account_label
+      from notion_backlogs b
+      join notion_accounts a on a.id = b.notion_account_id
+      order by b.is_default desc, lower(b.label) asc, lower(b.key) asc
+    `);
+
+    return result.rows.map((row) => adminBacklogFromRow(row as RowRecord));
+  }
+
+  async createBacklog(input: Record<string, unknown>): Promise<AdminBacklog> {
+    const key = normalizeBacklogKey(requireText("key", input.key));
+    const label = normalizeOptionalText(input.label) ?? defaultLabelForBacklog(key);
+    const notionAccountId = requireText("notionAccountId", input.notionAccountId);
+    const notionDataSourceId = requireText("notionDataSourceId", input.notionDataSourceId);
+    const isDefault = parseDefaultFlag(input.isDefault);
+    const mappings = applyMappingDefaults(input, this.env.notionDefaults);
+    const now = nowIso();
+    const id = crypto.randomUUID();
+
+    await this.assertAccountExists(notionAccountId);
+
+    if (isDefault) {
+      await this.db.execute("update notion_backlogs set is_default = 0 where is_default = 1");
+    }
+
+    try {
+      await this.db.execute({
+        sql: `insert into notion_backlogs (
+          id, key, label, notion_account_id, notion_data_source_id, is_default,
+          property_title, property_description, property_additional_remarks, property_status, property_priority,
+          status_todo, status_doing, status_blocked, status_done,
+          priority_1, priority_2, priority_3, priority_4,
+          last_validated_at, last_validation_ok, last_validation_message, created_at, updated_at
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?)`,
+        args: [
+          id,
+          key,
+          label,
+          notionAccountId,
+          notionDataSourceId,
+          isDefault ? 1 : 0,
+          mappings.notionProperties.title,
+          mappings.notionProperties.description,
+          mappings.notionProperties.additionalRemarks,
+          mappings.notionProperties.status,
+          mappings.notionProperties.priority,
+          mappings.notionStatusNames.todo,
+          mappings.notionStatusNames.doing,
+          mappings.notionStatusNames.blocked,
+          mappings.notionStatusNames.done,
+          mappings.notionPriorityNames[1],
+          mappings.notionPriorityNames[2],
+          mappings.notionPriorityNames[3],
+          mappings.notionPriorityNames[4],
+          now,
+          now,
+        ],
+      });
+    } catch (error) {
+      const message = sanitizeMessage(error);
+      if (message.toLowerCase().includes("unique")) {
+        throw new RegistryError(409, "backlog key already exists");
+      }
+      throw error;
+    }
+
+    await this.ensureDefaultBacklog();
+    return this.requireAdminBacklog(id);
+  }
+
+  async updateBacklog(id: string, input: Record<string, unknown>): Promise<AdminBacklog> {
+    const existing = await this.getBacklogRow(id);
+    if (!existing) {
+      throw new RegistryError(404, "backlog not found");
+    }
+
+    const updates: string[] = [];
+    const args: Array<string | number | null> = [];
+
+    if (input.key !== undefined) {
+      updates.push("key = ?");
+      args.push(normalizeBacklogKey(requireText("key", input.key)));
+    }
+
+    if (input.label !== undefined) {
+      updates.push("label = ?");
+      args.push(normalizeOptionalText(input.label) ?? defaultLabelForBacklog(existing.key));
+    }
+
+    if (input.notionAccountId !== undefined) {
+      const notionAccountId = requireText("notionAccountId", input.notionAccountId);
+      await this.assertAccountExists(notionAccountId);
+      updates.push("notion_account_id = ?");
+      args.push(notionAccountId);
+      updates.push("last_validated_at = null");
+      updates.push("last_validation_ok = null");
+      updates.push("last_validation_message = null");
+    }
+
+    if (input.notionDataSourceId !== undefined) {
+      updates.push("notion_data_source_id = ?");
+      args.push(requireText("notionDataSourceId", input.notionDataSourceId));
+      updates.push("last_validated_at = null");
+      updates.push("last_validation_ok = null");
+      updates.push("last_validation_message = null");
+    }
+
+    const mappings = applyMappingDefaults(input, this.env.notionDefaults);
+    const mappingEntries: Array<[keyof NotionPropertyNames | keyof NotionStatusNames | keyof NotionPriorityNames, string, unknown]> =
+      [
+        ["title", "property_title", input.propertyTitle],
+        ["description", "property_description", input.propertyDescription],
+        ["additionalRemarks", "property_additional_remarks", input.propertyAdditionalRemarks],
+        ["status", "property_status", input.propertyStatus],
+        ["priority", "property_priority", input.propertyPriority],
+        ["todo", "status_todo", input.statusTodo],
+        ["doing", "status_doing", input.statusDoing],
+        ["blocked", "status_blocked", input.statusBlocked],
+        ["done", "status_done", input.statusDone],
+        [1, "priority_1", input.priority1],
+        [2, "priority_2", input.priority2],
+        [3, "priority_3", input.priority3],
+        [4, "priority_4", input.priority4],
+      ];
+
+    for (const [, column, rawValue] of mappingEntries) {
+      if (rawValue !== undefined) {
+        updates.push(`${column} = ?`);
+      }
+    }
+
+    if (input.propertyTitle !== undefined) args.push(mappings.notionProperties.title);
+    if (input.propertyDescription !== undefined) args.push(mappings.notionProperties.description);
+    if (input.propertyAdditionalRemarks !== undefined) args.push(mappings.notionProperties.additionalRemarks);
+    if (input.propertyStatus !== undefined) args.push(mappings.notionProperties.status);
+    if (input.propertyPriority !== undefined) args.push(mappings.notionProperties.priority);
+    if (input.statusTodo !== undefined) args.push(mappings.notionStatusNames.todo);
+    if (input.statusDoing !== undefined) args.push(mappings.notionStatusNames.doing);
+    if (input.statusBlocked !== undefined) args.push(mappings.notionStatusNames.blocked);
+    if (input.statusDone !== undefined) args.push(mappings.notionStatusNames.done);
+    if (input.priority1 !== undefined) args.push(mappings.notionPriorityNames[1]);
+    if (input.priority2 !== undefined) args.push(mappings.notionPriorityNames[2]);
+    if (input.priority3 !== undefined) args.push(mappings.notionPriorityNames[3]);
+    if (input.priority4 !== undefined) args.push(mappings.notionPriorityNames[4]);
+
+    if (input.isDefault !== undefined) {
+      if (parseDefaultFlag(input.isDefault)) {
+        await this.db.execute({
+          sql: "update notion_backlogs set is_default = 0 where is_default = 1 and id != ?",
+          args: [id],
+        });
+        updates.push("is_default = 1");
+      } else {
+        updates.push("is_default = 0");
+      }
+    }
+
+    if (!updates.length) {
+      throw new RegistryError(400, "no backlog fields to update");
+    }
+
+    updates.push("updated_at = ?");
+    args.push(nowIso());
+    args.push(id);
+
+    try {
+      await this.db.execute({
+        sql: `update notion_backlogs set ${updates.join(", ")} where id = ?`,
+        args,
+      });
+    } catch (error) {
+      const message = sanitizeMessage(error);
+      if (message.toLowerCase().includes("unique")) {
+        throw new RegistryError(409, "backlog key already exists");
+      }
+      throw error;
+    }
+
+    await this.ensureDefaultBacklog();
+    return this.requireAdminBacklog(id);
+  }
+
+  async deleteBacklog(id: string): Promise<void> {
+    const result = await this.db.execute({
+      sql: "delete from notion_backlogs where id = ?",
+      args: [id],
+    });
+
+    if (!result.rowsAffected) {
+      throw new RegistryError(404, "backlog not found");
+    }
+
+    await this.ensureDefaultBacklog();
+  }
+
+  async setDefaultBacklog(id: string): Promise<AdminBacklog> {
+    const existing = await this.getBacklogRow(id);
+    if (!existing) {
+      throw new RegistryError(404, "backlog not found");
+    }
+
+    await this.db.execute("update notion_backlogs set is_default = 0 where is_default = 1");
+    await this.db.execute({
+      sql: "update notion_backlogs set is_default = 1, updated_at = ? where id = ?",
+      args: [nowIso(), id],
+    });
+
+    return this.requireAdminBacklog(id);
+  }
+
+  async testBacklog(id: string): Promise<{ ok: boolean; message: string }> {
+    const selection = await this.getRuntimeBacklogSelectionById(id);
+    if (!selection) {
+      throw new RegistryError(404, "backlog not found");
+    }
+
+    try {
+      const store = new NotionBacklogStore(selection.config);
+      await store.init();
+      const message = "Backlog connection ok.";
+      await this.setBacklogValidation(id, true, message);
+      return { ok: true, message };
+    } catch (error) {
+      const message = sanitizeMessage(error);
+      await this.setBacklogValidation(id, false, message);
+      return { ok: false, message };
+    }
+  }
+
+  async listReviewBacklogs(): Promise<ReviewBacklog[]> {
+    const result = await this.db.execute(`
+      select id, key, label, is_default
+      from notion_backlogs
+      order by is_default desc, lower(label) asc, lower(key) asc
+    `);
+
+    return result.rows.map((row) => reviewBacklogFromRow(row as RowRecord));
+  }
+
+  async getRuntimeBacklogSelection(requestedKey?: string | null): Promise<RuntimeBacklogSelection | null> {
+    const trimmedKey = requestedKey?.trim() ? requestedKey.trim() : null;
+    const result = trimmedKey
+      ? await this.db.execute({
+          sql: `
+            select
+              b.*,
+              a.label as account_label,
+              a.token_ciphertext,
+              a.notion_version,
+              a.updated_at as account_updated_at
+            from notion_backlogs b
+            join notion_accounts a on a.id = b.notion_account_id
+            where b.key = ?
+            limit 1
+          `,
+          args: [trimmedKey],
+        })
+      : await this.db.execute(`
+          select
+            b.*,
+            a.label as account_label,
+            a.token_ciphertext,
+            a.notion_version,
+            a.updated_at as account_updated_at
+          from notion_backlogs b
+          join notion_accounts a on a.id = b.notion_account_id
+          order by b.is_default desc, datetime(b.created_at) asc
+          limit 1
+        `);
+
+    const row = result.rows[0] as RowRecord | undefined;
+    if (!row) {
+      return null;
+    }
+
+    return this.runtimeSelectionFromJoinedRow(row);
+  }
+
+  private async getRuntimeBacklogSelectionById(id: string): Promise<RuntimeBacklogSelection | null> {
+    const result = await this.db.execute({
+      sql: `
+        select
+          b.*,
+          a.label as account_label,
+          a.token_ciphertext,
+          a.notion_version,
+          a.updated_at as account_updated_at
+        from notion_backlogs b
+        join notion_accounts a on a.id = b.notion_account_id
+        where b.id = ?
+        limit 1
+      `,
+      args: [id],
+    });
+
+    const row = result.rows[0] as RowRecord | undefined;
+    if (!row) {
+      return null;
+    }
+
+    return this.runtimeSelectionFromJoinedRow(row);
+  }
+
+  private runtimeSelectionFromJoinedRow(row: RowRecord): RuntimeBacklogSelection {
+    const backlog = reviewBacklogFromRow(row);
+    const config: BacklogConfig = {
+      key: backlog.key,
+      label: backlog.label,
+      notionToken: decryptSecret(this.env.appEncryptionKey, readString(row, "token_ciphertext")),
+      notionDataSourceId: readString(row, "notion_data_source_id"),
+      notionVersion: readString(row, "notion_version"),
+      notionProperties: propertyNamesFromRow(row),
+      notionStatusNames: statusNamesFromRow(row),
+      notionPriorityNames: priorityNamesFromRow(row),
+    };
+
+    return {
+      backlog,
+      config,
+      cacheKey: [
+        backlog.id,
+        readString(row, "updated_at"),
+        readString(row, "account_updated_at"),
+      ].join(":"),
+    };
+  }
+
+  private async bootstrapFromLegacyEnv(): Promise<void> {
+    const existingBacklogCount = await this.backlogCount();
+    if (existingBacklogCount > 0 || this.env.legacyBacklogs.length === 0) {
+      return;
+    }
+
+    const defaultKey = this.env.legacyDefaultBacklogKey ?? this.env.legacyBacklogs[0]?.key ?? null;
+    const accountIdsBySignature = new Map<string, string>();
+    const now = nowIso();
+    let importedAccountIndex = 0;
+
+    for (const backlog of this.env.legacyBacklogs) {
+      const signature = `${backlog.notionVersion}\u0000${backlog.notionToken}`;
+      let accountId = accountIdsBySignature.get(signature);
+
+      if (!accountId) {
+        importedAccountIndex += 1;
+        accountId = crypto.randomUUID();
+        accountIdsBySignature.set(signature, accountId);
+
+        await this.db.execute({
+          sql: `insert into notion_accounts (
+            id, label, workspace_name, token_ciphertext, notion_version,
+            last_validated_at, last_validation_ok, last_validation_message, created_at, updated_at
+          ) values (?, ?, ?, ?, ?, null, null, ?, ?, ?)`,
+          args: [
+            accountId,
+            importedAccountIndex === 1 ? "Imported Notion account" : `Imported Notion account ${importedAccountIndex}`,
+            null,
+            encryptSecret(this.env.appEncryptionKey, backlog.notionToken),
+            backlog.notionVersion,
+            "Imported from legacy environment variables.",
+            now,
+            now,
+          ],
+        });
+      }
+
+      await this.db.execute({
+        sql: `insert into notion_backlogs (
+          id, key, label, notion_account_id, notion_data_source_id, is_default,
+          property_title, property_description, property_additional_remarks, property_status, property_priority,
+          status_todo, status_doing, status_blocked, status_done,
+          priority_1, priority_2, priority_3, priority_4,
+          last_validated_at, last_validation_ok, last_validation_message, created_at, updated_at
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, ?, ?, ?)`,
+        args: [
+          crypto.randomUUID(),
+          backlog.key,
+          backlog.label,
+          accountId,
+          backlog.notionDataSourceId,
+          backlog.key === defaultKey ? 1 : 0,
+          backlog.notionProperties.title,
+          backlog.notionProperties.description,
+          backlog.notionProperties.additionalRemarks,
+          backlog.notionProperties.status,
+          backlog.notionProperties.priority,
+          backlog.notionStatusNames.todo,
+          backlog.notionStatusNames.doing,
+          backlog.notionStatusNames.blocked,
+          backlog.notionStatusNames.done,
+          backlog.notionPriorityNames[1],
+          backlog.notionPriorityNames[2],
+          backlog.notionPriorityNames[3],
+          backlog.notionPriorityNames[4],
+          "Imported from legacy environment variables.",
+          now,
+          now,
+        ],
+      });
+    }
+  }
+
+  private async ensureDefaultBacklog(): Promise<void> {
+    const count = await this.backlogCount();
+    if (count === 0) {
+      return;
+    }
+
+    const currentDefault = await this.db.execute(`
+      select id
+      from notion_backlogs
+      where is_default = 1
+      limit 1
+    `);
+
+    if (currentDefault.rows.length > 0) {
+      return;
+    }
+
+    const fallback = await this.db.execute(`
+      select id
+      from notion_backlogs
+      order by datetime(created_at) asc
+      limit 1
+    `);
+
+    const firstId = readString(fallback.rows[0] as RowRecord, "id");
+    if (firstId) {
+      await this.db.execute({
+        sql: "update notion_backlogs set is_default = 1, updated_at = ? where id = ?",
+        args: [nowIso(), firstId],
+      });
+    }
+  }
+
+  private async getAccountRow(id: string): Promise<AccountRow | null> {
+    const result = await this.db.execute({
+      sql: "select * from notion_accounts where id = ? limit 1",
+      args: [id],
+    });
+
+    const row = result.rows[0] as RowRecord | undefined;
+    return row ? accountRowFromResult(row) : null;
+  }
+
+  private async getBacklogRow(id: string): Promise<BacklogRow | null> {
+    const result = await this.db.execute({
+      sql: "select * from notion_backlogs where id = ? limit 1",
+      args: [id],
+    });
+
+    const row = result.rows[0] as RowRecord | undefined;
+    return row ? backlogRowFromResult(row) : null;
+  }
+
+  private async requireAdminAccount(id: string): Promise<AdminAccount> {
+    const result = await this.db.execute({
+      sql: `
+        select
+          a.*,
+          (
+            select count(*)
+            from notion_backlogs b
+            where b.notion_account_id = a.id
+          ) as backlog_count
+        from notion_accounts a
+        where a.id = ?
+        limit 1
+      `,
+      args: [id],
+    });
+
+    const row = result.rows[0] as RowRecord | undefined;
+    if (!row) {
+      throw new RegistryError(404, "account not found");
+    }
+
+    return adminAccountFromRow(row);
+  }
+
+  private async requireAdminBacklog(id: string): Promise<AdminBacklog> {
+    const result = await this.db.execute({
+      sql: `
+        select
+          b.*,
+          a.label as account_label
+        from notion_backlogs b
+        join notion_accounts a on a.id = b.notion_account_id
+        where b.id = ?
+        limit 1
+      `,
+      args: [id],
+    });
+
+    const row = result.rows[0] as RowRecord | undefined;
+    if (!row) {
+      throw new RegistryError(404, "backlog not found");
+    }
+
+    return adminBacklogFromRow(row);
+  }
+
+  private async assertAccountExists(id: string): Promise<void> {
+    const account = await this.getAccountRow(id);
+    if (!account) {
+      throw new RegistryError(400, "selected account does not exist");
+    }
+  }
+
+  private async setAccountValidation(id: string, ok: boolean, message: string): Promise<void> {
+    await this.db.execute({
+      sql: `
+        update notion_accounts
+        set last_validated_at = ?, last_validation_ok = ?, last_validation_message = ?, updated_at = ?
+        where id = ?
+      `,
+      args: [nowIso(), ok ? 1 : 0, message, nowIso(), id],
+    });
+  }
+
+  private async setBacklogValidation(id: string, ok: boolean, message: string): Promise<void> {
+    await this.db.execute({
+      sql: `
+        update notion_backlogs
+        set last_validated_at = ?, last_validation_ok = ?, last_validation_message = ?, updated_at = ?
+        where id = ?
+      `,
+      args: [nowIso(), ok ? 1 : 0, message, nowIso(), id],
+    });
+  }
+
+  private async requestNotion(token: string, notionVersion: string, path: string): Promise<Record<string, unknown>> {
+    const response = await fetch(`https://api.notion.com/v1${path}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "Notion-Version": notionVersion,
+      },
+    });
+
+    const text = await response.text();
+    let data: unknown = null;
+
+    if (text) {
+      try {
+        data = JSON.parse(text) as unknown;
+      } catch {
+        data = { message: text };
+      }
+    }
+
+    if (!response.ok) {
+      const message =
+        data && typeof data === "object" && "message" in data && typeof data.message === "string"
+          ? data.message
+          : `Notion request failed with status ${response.status}`;
+      throw new Error(message);
+    }
+
+    return (data as Record<string, unknown>) ?? {};
+  }
+}

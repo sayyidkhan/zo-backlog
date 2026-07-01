@@ -1,943 +1,1386 @@
-import { Hono } from "hono";
-import type { InValue } from "@libsql/client";
+import { Hono, type Context } from "hono";
+import { buildInsights, buildSummary, isStatus } from "./backlog";
 import { getDb } from "./db";
 import { loadEnv } from "./env";
+import { NotionBacklogStore } from "./notion-store";
+import { RegistryError, RegistryStore } from "./registry";
 
-type BacklogItem = {
-  id: string;
-  title: string;
-  description: string | null;
-  additionalRemarks: string | null;
-  status: string;
-  priority: number;
-  createdAt: string;
-  updatedAt: string;
-};
-
-type BacklogSummary = {
-  totalItems: number;
-  openItems: number;
-  blockedItems: number;
-  doneItems: number;
-};
-
-type BacklogInsights = {
-  outstandingCount: number;
-  workOnNow: BacklogItem[];
-  deprioritise: BacklogItem[];
-  delegateAway: BacklogItem[];
-  guidance: string[];
-};
-
-const STATUSES = ["todo", "doing", "blocked", "done"] as const;
-type Status = (typeof STATUSES)[number];
+const env = loadEnv();
+const registry = new RegistryStore(getDb(env), env);
+await registry.init();
 
 const app = new Hono();
+const storeCache = new Map<string, NotionBacklogStore>();
 
-app.get("/health", (c) => c.json({ ok: true, service: "zo-backlog" }));
-
-function rowToItem(row: Record<string, unknown>): BacklogItem {
-  return {
-    id: String(row.id),
-    title: String(row.title),
-    description: row.description == null ? null : String(row.description),
-    additionalRemarks: row.additional_remarks == null ? null : String(row.additional_remarks),
-    status: String(row.status),
-    priority: Number(row.priority),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-  };
-}
-
-function isStatus(value: unknown): value is Status {
-  return typeof value === "string" && (STATUSES as readonly string[]).includes(value);
-}
-
-function normalizePriority(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isInteger(value)) {
-    return null;
-  }
-
-  if (value < 1 || value > 4) {
-    return null;
-  }
-
-  return value;
-}
-
-function normalizeText(value: unknown): string | null {
-  if (value === null) {
-    return null;
-  }
-
-  if (typeof value !== "string") {
-    return null;
-  }
-
-  return value.trim();
-}
-
-function parseTimestamp(value: string): number {
-  const time = Date.parse(value);
-  return Number.isNaN(time) ? 0 : time;
-}
-
-function ageDays(value: string): number {
-  return Math.max(0, (Date.now() - parseTimestamp(value)) / 86_400_000);
-}
-
-function containsDelegationCue(item: BacklogItem): boolean {
-  const text = `${item.title} ${item.description ?? ""} ${item.additionalRemarks ?? ""}`.toLowerCase();
-  return [
-    "delegate",
-    "hand off",
-    "handoff",
-    "assign",
-    "admin",
-    "ops",
-    "follow up",
-    "follow-up",
-    "chase",
-    "waiting on",
-    "external dependency",
-    "research",
-  ].some((term) => text.includes(term));
-}
-
-function itemScore(item: BacklogItem): number {
-  const priorityScore = (5 - item.priority) * 25;
-  const statusScore =
-    item.status === "doing" ? 60 : item.status === "todo" ? 45 : item.status === "blocked" ? 10 : 0;
-  const recencyPenalty = Math.min(20, Math.floor(ageDays(item.updatedAt) * 2));
-  return priorityScore + statusScore - recencyPenalty;
-}
-
-function buildInsights(items: BacklogItem[]): BacklogInsights {
-  const outstanding = items.filter((item) => item.status !== "done");
-  const ordered = [...outstanding].sort((left, right) => {
-    const scoreDelta = itemScore(right) - itemScore(left);
-    if (scoreDelta !== 0) {
-      return scoreDelta;
+function sharedStyles(activePage: "review" | "admin"): string {
+  return `
+    :root {
+      color-scheme: dark;
+      --bg: #09111f;
+      --bg2: #10192d;
+      --panel: rgba(18, 27, 47, 0.86);
+      --panel-2: rgba(12, 18, 33, 0.94);
+      --line: rgba(148, 163, 184, 0.2);
+      --text: #e5edf7;
+      --muted: #93a4b8;
+      --accent: #14b8a6;
+      --accent-2: #38bdf8;
+      --danger: #fb7185;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --shadow: 0 18px 60px rgba(0, 0, 0, 0.42);
+      --page-active: ${activePage === "review" ? "rgba(20, 184, 166, 0.2)" : "rgba(56, 189, 248, 0.2)"};
     }
-
-    return parseTimestamp(right.updatedAt) - parseTimestamp(left.updatedAt);
-  });
-
-  const workOnNow = ordered.filter((item) => item.status !== "blocked" && item.priority <= 2).slice(0, 3);
-  const deprioritise = ordered.filter((item) => {
-    if (item.priority === 4) {
-      return true;
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(20, 184, 166, 0.16), transparent 28%),
+        radial-gradient(circle at top right, rgba(56, 189, 248, 0.12), transparent 24%),
+        linear-gradient(180deg, #07101b 0%, var(--bg) 55%, #07101b 100%);
     }
-
-    if (item.status === "blocked" && ageDays(item.updatedAt) >= 7) {
-      return true;
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 26px 18px 42px; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 22px;
     }
-
-    return item.status === "todo" && item.priority >= 3 && ageDays(item.updatedAt) >= 3;
-  });
-
-  const delegateAway = ordered.filter((item) => {
-    if (containsDelegationCue(item)) {
-      return true;
+    .brand {
+      display: inline-flex;
+      gap: 10px;
+      align-items: center;
+      font-weight: 700;
+      letter-spacing: -0.03em;
     }
-
-    return item.status !== "doing" && item.priority >= 3 && ageDays(item.updatedAt) >= 2;
-  });
-
-  const guidance = outstanding.length === 0
-    ? ["No outstanding items right now."]
-    : [
-        `You have ${outstanding.length} outstanding item${outstanding.length === 1 ? "" : "s"}.`,
-        workOnNow.length > 0
-          ? `Start with the top ${workOnNow.length} item${workOnNow.length === 1 ? "" : "s"} above.`
-          : "Nothing is clearly high-priority enough to work on immediately.",
-        deprioritise.length > 0
-          ? `${deprioritise.length} item${deprioritise.length === 1 ? "" : "s"} can wait for now.`
-          : "Nothing is clearly safe to push back yet.",
-        delegateAway.length > 0
-          ? `${delegateAway.length} item${delegateAway.length === 1 ? "" : "s"} look delegateable.`
-          : "Nothing looks obviously delegateable yet.",
-      ];
-
-  return {
-    outstandingCount: outstanding.length,
-    workOnNow,
-    deprioritise,
-    delegateAway,
-    guidance,
-  };
-}
-
-async function listItems(db: ReturnType<typeof getDb>, status?: Status) {
-  const result = await db.execute({
-    sql: status
-      ? `select id, title, description, additional_remarks, status, priority, created_at, updated_at
-         from backlog_items
-         where status = ?
-         order by datetime(updated_at) desc, datetime(created_at) desc`
-      : `select id, title, description, additional_remarks, status, priority, created_at, updated_at
-         from backlog_items
-         order by datetime(updated_at) desc, datetime(created_at) desc`,
-    args: status ? [status] : [],
-  });
-
-  return result.rows.map((row) => rowToItem(row));
-}
-
-async function getItemById(db: ReturnType<typeof getDb>, id: string) {
-  const result = await db.execute({
-    sql: `select id, title, description, additional_remarks, status, priority, created_at, updated_at
-          from backlog_items
-          where id = ?`,
-    args: [id],
-  });
-
-  const row = result.rows[0];
-  return row ? rowToItem(row) : null;
-}
-
-async function getSummary(db: ReturnType<typeof getDb>): Promise<BacklogSummary> {
-  const result = await db.execute(
-    `select
-      count(*) as total_items,
-      sum(case when status != 'done' then 1 else 0 end) as open_items,
-      sum(case when status = 'blocked' then 1 else 0 end) as blocked_items,
-      sum(case when status = 'done' then 1 else 0 end) as done_items
-     from backlog_items`
-  );
-
-  const row = result.rows[0] ?? {};
-  return {
-    totalItems: Number(row.total_items ?? 0),
-    openItems: Number(row.open_items ?? 0),
-    blockedItems: Number(row.blocked_items ?? 0),
-    doneItems: Number(row.done_items ?? 0),
-  };
-}
-
-async function getInsights(db: ReturnType<typeof getDb>): Promise<BacklogInsights> {
-  const items = await listItems(db);
-  return buildInsights(items);
-}
-
-async function ensureSchema(db: ReturnType<typeof getDb>) {
-  await db.execute(`
-    create table if not exists backlog_items (
-      id text primary key,
-      title text not null,
-      description text,
-      additional_remarks text,
-      status text not null default 'todo',
-      priority integer not null default 2,
-      created_at text not null,
-      updated_at text not null
-    )
-  `);
-
-  await db.execute(`
-    create index if not exists idx_backlog_items_status_updated
-      on backlog_items(status, updated_at desc)
-  `);
-
-  try {
-    await db.execute("alter table backlog_items add column additional_remarks text");
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!/duplicate column name|duplicate column/i.test(message)) {
-      throw error;
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 24px rgba(45, 212, 191, 0.5);
     }
-  }
-}
-
-async function createItem(
-  db: ReturnType<typeof getDb>,
-  input: {
-    title: string;
-    description?: unknown;
-    additionalRemarks?: unknown;
-    priority?: unknown;
-    status?: unknown;
-  }
-) {
-  const description = normalizeText(input.description);
-  const additionalRemarks = normalizeText(input.additionalRemarks);
-  const priority = normalizePriority(input.priority) ?? 2;
-  const status =
-    input.status === undefined
-      ? "todo"
-      : typeof input.status === "string" && isStatus(input.status)
-        ? input.status
-        : null;
-
-  if (status === null) {
-    return { error: "invalid status", statusCode: 400 as const };
-  }
-
-  const now = new Date().toISOString();
-  const id = crypto.randomUUID();
-
-  await db.execute({
-    sql: `insert into backlog_items (
-      id, title, description, additional_remarks, status, priority, created_at, updated_at
-    ) values (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, input.title, description, additionalRemarks, status, priority, now, now],
-  });
-
-  return {
-    item: {
-      id,
-      title: input.title,
-      description,
-      additionalRemarks,
-      status,
-      priority,
-      createdAt: now,
-      updatedAt: now,
-    } satisfies BacklogItem,
-  };
-}
-
-async function updateItem(
-  db: ReturnType<typeof getDb>,
-  id: string,
-  body: {
-    title?: unknown;
-    description?: unknown;
-    additionalRemarks?: unknown;
-    status?: unknown;
-    priority?: unknown;
-  }
-) {
-  const updates: string[] = [];
-  const args: InValue[] = [];
-
-  if (typeof body.title === "string") {
-    updates.push("title = ?");
-    args.push(body.title.trim());
-  }
-
-  if (body.description === null) {
-    updates.push("description = null");
-  } else if (typeof body.description === "string") {
-    updates.push("description = ?");
-    args.push(body.description.trim());
-  }
-
-  if (body.additionalRemarks === null) {
-    updates.push("additional_remarks = null");
-  } else if (typeof body.additionalRemarks === "string") {
-    updates.push("additional_remarks = ?");
-    args.push(body.additionalRemarks.trim());
-  }
-
-  if (typeof body.status === "string") {
-    const status = body.status.trim();
-    if (!isStatus(status)) {
-      return { error: "invalid status", statusCode: 400 as const };
+    .nav {
+      display: inline-flex;
+      gap: 8px;
+      padding: 6px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(10, 15, 28, 0.7);
     }
-    updates.push("status = ?");
-    args.push(status);
-  }
-
-  if (body.priority !== undefined) {
-    const priority = normalizePriority(body.priority);
-    if (priority == null) {
-      return { error: "invalid priority", statusCode: 400 as const };
+    .nav a {
+      padding: 10px 14px;
+      border-radius: 999px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      font-weight: 600;
     }
-    updates.push("priority = ?");
-    args.push(priority);
-  }
-
-  if (updates.length === 0) {
-    return { error: "no valid fields to update", statusCode: 400 as const };
-  }
-
-  updates.push("updated_at = ?");
-  args.push(new Date().toISOString());
-  args.push(id);
-
-  const result = await db.execute({
-    sql: `update backlog_items set ${updates.join(", ")} where id = ?`,
-    args,
-  });
-
-  if (result.rowsAffected === 0) {
-    return { error: "not found", statusCode: 404 as const };
-  }
-
-  return { ok: true };
+    .nav a.active {
+      color: var(--text);
+      background: var(--page-active);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 16px;
+      align-items: end;
+      margin-bottom: 24px;
+    }
+    .title {
+      margin: 0;
+      font-size: clamp(2.2rem, 5vw, 4.6rem);
+      line-height: 0.93;
+      letter-spacing: -0.06em;
+    }
+    .subtitle {
+      margin: 12px 0 0;
+      color: var(--muted);
+      max-width: 70ch;
+      font-size: 1rem;
+    }
+    .card {
+      background: linear-gradient(180deg, var(--panel), var(--panel-2));
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(14px);
+    }
+    .panel { padding: 18px; }
+    .panel h2, .panel h3 {
+      margin: 0 0 8px;
+      letter-spacing: -0.03em;
+    }
+    .muted { color: var(--muted); }
+    .stack { display: grid; gap: 12px; }
+    .grid { display: grid; gap: 20px; }
+    .grid-review { grid-template-columns: 420px 1fr; align-items: start; }
+    .grid-admin { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat {
+      min-height: 94px;
+      padding: 16px;
+    }
+    .stat .label {
+      color: var(--muted);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+    }
+    .stat .value {
+      margin-top: 10px;
+      font-size: 2rem;
+      font-weight: 700;
+    }
+    .insight-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .insight {
+      padding: 16px;
+      display: grid;
+      gap: 8px;
+    }
+    .insight h2 {
+      margin: 0;
+      font-size: 1rem;
+      letter-spacing: -0.02em;
+    }
+    .insight ul {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 8px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .toolbar.space-between {
+      justify-content: space-between;
+      align-items: end;
+    }
+    label {
+      display: grid;
+      gap: 6px;
+      font-size: 0.92rem;
+    }
+    input, textarea, select, button {
+      font: inherit;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(15, 23, 42, 0.74);
+      color: var(--text);
+      padding: 12px 14px;
+    }
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      padding: 0;
+    }
+    textarea { min-height: 112px; resize: vertical; }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      background: linear-gradient(135deg, var(--accent), #0f766e);
+      border: none;
+    }
+    button.secondary {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--line);
+    }
+    button.warning {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fde68a;
+      border: 1px solid rgba(251, 191, 36, 0.3);
+    }
+    button.danger {
+      background: rgba(244, 63, 94, 0.16);
+      color: #fecdd3;
+      border: 1px solid rgba(244, 63, 94, 0.32);
+    }
+    .notice {
+      min-height: 22px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .items, .admin-list {
+      display: grid;
+      gap: 12px;
+    }
+    .item, .entity {
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+    .item-head, .entity-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      align-items: start;
+    }
+    .item-title, .entity-title {
+      margin: 0;
+      font-size: 1.04rem;
+      line-height: 1.25;
+    }
+    .item-meta, .entity-meta {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+    .pill {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+      border-radius: 999px;
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      background: rgba(15, 23, 42, 0.7);
+    }
+    .pill[data-status="todo"] { color: #c4b5fd; }
+    .pill[data-status="doing"] { color: #7dd3fc; }
+    .pill[data-status="blocked"] { color: #fca5a5; }
+    .pill[data-status="done"] { color: #86efac; }
+    .pill.ok { color: #86efac; }
+    .pill.error { color: #fca5a5; }
+    .pill.neutral { color: var(--muted); }
+    .pill.default { color: #99f6e4; }
+    .empty {
+      padding: 18px;
+      border: 1px dashed var(--line);
+      border-radius: 16px;
+      color: var(--muted);
+    }
+    .field-grid {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    details {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 12px 14px;
+      background: rgba(15, 23, 42, 0.4);
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .kicker {
+      color: var(--muted);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+    }
+    @media (max-width: 1040px) {
+      .hero, .grid-review, .grid-admin, .insight-grid {
+        grid-template-columns: 1fr;
+      }
+      .stat-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 700px) {
+      .wrap {
+        padding: 18px 12px 32px;
+      }
+      .topbar, .item-head, .entity-head {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .stat-grid, .field-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  `;
 }
 
-async function deleteItem(db: ReturnType<typeof getDb>, id: string) {
-  const result = await db.execute({
-    sql: "delete from backlog_items where id = ?",
-    args: [id],
-  });
-
-  if (result.rowsAffected === 0) {
-    return { error: "not found", statusCode: 404 as const };
-  }
-
-  return { ok: true };
-}
-
-function renderPage(): string {
+function renderFrame(activePage: "review" | "admin", body: string, script: string): string {
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>zo-backlog</title>
-    <style>
-      :root {
-        color-scheme: dark;
-        --bg: #0b1020;
-        --bg2: #11182f;
-        --panel: rgba(17, 24, 47, 0.82);
-        --panel-2: rgba(12, 17, 32, 0.92);
-        --line: rgba(148, 163, 184, 0.22);
-        --text: #e2e8f0;
-        --muted: #94a3b8;
-        --accent: #7c3aed;
-        --accent-2: #22c55e;
-        --danger: #ef4444;
-        --shadow: 0 20px 80px rgba(0, 0, 0, 0.45);
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: var(--text);
-        background:
-          radial-gradient(circle at top left, rgba(124, 58, 237, 0.25), transparent 30%),
-          radial-gradient(circle at top right, rgba(34, 197, 94, 0.12), transparent 24%),
-          linear-gradient(180deg, #080b16 0%, var(--bg) 55%, #080b16 100%);
-      }
-      .wrap { max-width: 1200px; margin: 0 auto; padding: 32px 20px 48px; }
-      .hero {
-        display: grid;
-        gap: 16px;
-        grid-template-columns: 1.3fr 0.7fr;
-        align-items: end;
-        margin-bottom: 24px;
-      }
-      .title {
-        font-size: clamp(2.2rem, 5vw, 4.6rem);
-        line-height: 0.95;
-        letter-spacing: -0.06em;
-        margin: 0;
-      }
-      .subtitle {
-        margin: 12px 0 0;
-        color: var(--muted);
-        font-size: 1rem;
-        max-width: 62ch;
-      }
-      .stat-grid {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 12px;
-      }
-      .card {
-        background: linear-gradient(180deg, var(--panel), var(--panel-2));
-        border: 1px solid var(--line);
-        border-radius: 18px;
-        box-shadow: var(--shadow);
-        backdrop-filter: blur(14px);
-      }
-      .stat {
-        padding: 16px;
-        min-height: 96px;
-      }
-      .stat .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.16em; }
-      .stat .value { font-size: 2rem; margin-top: 10px; font-weight: 700; }
-      .insight-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 12px;
-        margin-top: 20px;
-      }
-      .insight {
-        padding: 16px;
-        display: grid;
-        gap: 10px;
-      }
-      .insight h2 {
-        margin: 0;
-        font-size: 1rem;
-        letter-spacing: -0.02em;
-      }
-      .insight .summary {
-        color: var(--muted);
-        font-size: 0.9rem;
-      }
-      .insight ul {
-        margin: 0;
-        padding-left: 18px;
-        display: grid;
-        gap: 8px;
-      }
-      .insight li {
-        color: var(--text);
-      }
-      .insight li span {
-        color: var(--muted);
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: 420px 1fr;
-        gap: 20px;
-        align-items: start;
-      }
-      .panel { padding: 20px; }
-      .panel h2 {
-        margin: 0 0 10px;
-        font-size: 1.1rem;
-        letter-spacing: -0.03em;
-      }
-      .muted { color: var(--muted); }
-      form, .stack { display: grid; gap: 12px; }
-      label { display: grid; gap: 6px; font-size: 0.92rem; }
-      input, textarea, select, button {
-        font: inherit;
-        border-radius: 12px;
-        border: 1px solid var(--line);
-        background: rgba(15, 23, 42, 0.75);
-        color: var(--text);
-        padding: 12px 14px;
-      }
-      textarea { min-height: 112px; resize: vertical; }
-      button {
-        cursor: pointer;
-        font-weight: 600;
-        background: linear-gradient(135deg, var(--accent), #4f46e5);
-        border: none;
-      }
-      button.secondary {
-        background: rgba(15, 23, 42, 0.9);
-        border: 1px solid var(--line);
-      }
-      button.danger {
-        background: rgba(239, 68, 68, 0.15);
-        border: 1px solid rgba(239, 68, 68, 0.35);
-        color: #fecaca;
-      }
-      .toolbar {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-      }
-      .items {
-        display: grid;
-        gap: 14px;
-      }
-      .item {
-        padding: 16px;
-        display: grid;
-        gap: 12px;
-      }
-      .item-head {
-        display: flex;
-        justify-content: space-between;
-        gap: 16px;
-        align-items: start;
-      }
-      .item-title {
-        margin: 0;
-        font-size: 1.05rem;
-        line-height: 1.25;
-      }
-      .item-meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        color: var(--muted);
-        font-size: 0.82rem;
-      }
-      .pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        border-radius: 999px;
-        border: 1px solid var(--line);
-        padding: 6px 10px;
-        background: rgba(15, 23, 42, 0.65);
-      }
-      .pill[data-status="todo"] { color: #c4b5fd; }
-      .pill[data-status="doing"] { color: #93c5fd; }
-      .pill[data-status="blocked"] { color: #fca5a5; }
-      .pill[data-status="done"] { color: #86efac; }
-      .item-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-      }
-      .item-actions select {
-        min-width: 120px;
-      }
-      .empty {
-        padding: 18px;
-        border: 1px dashed var(--line);
-        border-radius: 16px;
-        color: var(--muted);
-      }
-      .notice {
-        min-height: 22px;
-        color: var(--muted);
-        font-size: 0.92rem;
-      }
-      @media (max-width: 980px) {
-        .hero, .grid { grid-template-columns: 1fr; }
-        .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .insight-grid { grid-template-columns: 1fr; }
-      }
-      @media (max-width: 640px) {
-        .wrap { padding: 18px 14px 32px; }
-        .stat-grid { grid-template-columns: 1fr; }
-        .item-head { flex-direction: column; }
-      }
-    </style>
+    <style>${sharedStyles(activePage)}</style>
   </head>
   <body>
     <main class="wrap">
-      <section class="hero">
-        <div>
-          <h1 class="title">zo-backlog</h1>
-          <p class="subtitle">A small backlog system for you: Turso stores the data, the backend handles the work, and this page is the review surface for triage, updates, and closing loops.</p>
+      <div class="topbar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span>zo-backlog</span>
         </div>
-        <div class="card panel">
-          <div class="muted" style="font-size:0.8rem; text-transform:uppercase; letter-spacing:0.16em;">Live status</div>
-          <div id="liveStatus" style="font-size:1.25rem; margin-top:8px; font-weight:600;">Loading…</div>
-          <div class="muted" style="margin-top:8px;">Last refreshed <span id="lastUpdated">just now</span></div>
-        </div>
-      </section>
-
-      <section class="stat-grid" id="stats"></section>
-      <section class="insight-grid" id="insights"></section>
-
-      <section class="grid" style="margin-top:20px;">
-        <div class="card panel">
-          <h2>Add item</h2>
-          <p class="muted" style="margin-top:0;">Capture the next thing to review, refine, or finish.</p>
-          <form id="createForm">
-            <label>
-              Title
-              <input name="title" placeholder="What needs attention?" required />
-            </label>
-            <label>
-              Description
-              <textarea name="description" placeholder="Notes, context, links, next steps…"></textarea>
-            </label>
-            <label>
-              Additional remarks
-              <textarea name="additionalRemarks" placeholder="Anything extra to carry with the item?"></textarea>
-            </label>
-            <div class="toolbar">
-              <label style="flex:1 1 140px;">
-                Priority
-                <select name="priority">
-                  <option value="1">1 - Highest</option>
-                  <option value="2" selected>2 - Medium</option>
-                  <option value="3">3 - Low</option>
-                  <option value="4">4 - Parking lot</option>
-                </select>
-              </label>
-              <div style="display:grid; align-content:end;">
-                <button type="submit">Add backlog item</button>
-              </div>
-            </div>
-          </form>
-          <div id="notice" class="notice"></div>
-        </div>
-
-        <div class="card panel">
-          <div class="toolbar" style="justify-content:space-between; align-items:end; margin-bottom: 8px;">
-            <div>
-              <h2 style="margin-bottom: 4px;">Queue</h2>
-              <p class="muted" style="margin:0;">Edit items inline. Sort by update time from the backend.</p>
-            </div>
-            <label style="min-width: 180px;">
-              Filter
-              <select id="filter">
-                <option value="">All</option>
-                <option value="todo">Todo</option>
-                <option value="doing">Doing</option>
-                <option value="blocked">Blocked</option>
-                <option value="done">Done</option>
-              </select>
-            </label>
-          </div>
-          <div id="items" class="items"></div>
-        </div>
-      </section>
+        <nav class="nav">
+          <a href="/" class="${activePage === "review" ? "active" : ""}">Review</a>
+          <a href="/admin" class="${activePage === "admin" ? "active" : ""}">Admin</a>
+        </nav>
+      </div>
+      ${body}
     </main>
-
-    <script>
-      const statsEl = document.getElementById('stats');
-      const insightsEl = document.getElementById('insights');
-      const itemsEl = document.getElementById('items');
-      const form = document.getElementById('createForm');
-      const notice = document.getElementById('notice');
-      const liveStatus = document.getElementById('liveStatus');
-      const lastUpdated = document.getElementById('lastUpdated');
-      const filter = document.getElementById('filter');
-
-      const statusOrder = ['todo', 'doing', 'blocked', 'done'];
-      const statusLabel = {
-        todo: 'Todo',
-        doing: 'Doing',
-        blocked: 'Blocked',
-        done: 'Done',
-      };
-
-      function escapeHtml(value) {
-        return String(value)
-          .replaceAll('&', '&amp;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('>', '&gt;')
-          .replaceAll('"', '&quot;')
-          .replaceAll("'", '&#39;');
-      }
-
-      function formatDate(value) {
-        return new Intl.DateTimeFormat('en-GB', {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(new Date(value));
-      }
-
-      function setNotice(message, isError = false) {
-        notice.textContent = message;
-        notice.style.color = isError ? '#fca5a5' : 'var(--muted)';
-      }
-
-      async function request(path, options) {
-        const response = await fetch(path, {
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-          ...options,
-        });
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}));
-          throw new Error(data.error || \`Request failed (\${response.status})\`);
-        }
-        return response.json();
-      }
-
-      function renderStats(summary) {
-        const cards = [
-          ['Total', summary.totalItems],
-          ['Open', summary.openItems],
-          ['Blocked', summary.blockedItems],
-          ['Done', summary.doneItems],
-        ];
-        statsEl.innerHTML = cards.map(([label, value]) => \`
-          <div class="card stat">
-            <div class="label">\${escapeHtml(label)}</div>
-            <div class="value">\${escapeHtml(value)}</div>
-          </div>
-        \`).join('');
-      }
-
-      function renderInsights(insights) {
-        const sections = [
-          ['Work on now', 'What should get your attention first.', insights.workOnNow],
-          ['Deprioritise', 'Safe to push back for now.', insights.deprioritise],
-          ['Delegate away', 'Good candidates to hand off or isolate.', insights.delegateAway],
-        ];
-
-        insightsEl.innerHTML = sections.map(([title, summary, items]) => \`
-          <article class="card insight">
-            <h2>\${escapeHtml(title)}</h2>
-            <div class="summary">\${escapeHtml(summary)}</div>
-            <ul>
-              \${(items.length ? items : [{ title: 'None right now', priority: '', status: '' }]).slice(0, 4).map((item) => \`
-                <li>
-                  \${escapeHtml(item.title)}
-                  \${item.priority ? \`<span> · P\${escapeHtml(item.priority)} · \${escapeHtml(statusLabel[item.status] || item.status)}</span>\` : ''}
-                </li>
-              \`).join('')}
-            </ul>
-          </article>
-        \`).join('');
-      }
-
-      function renderItems(items) {
-        const selected = filter.value;
-        const visible = selected ? items.filter((item) => item.status === selected) : items;
-
-        if (!visible.length) {
-          itemsEl.innerHTML = '<div class="empty">No items in this view.</div>';
-          return;
-        }
-
-        itemsEl.innerHTML = visible.map((item) => \`
-          <article class="card item" data-id="\${escapeHtml(item.id)}">
-            <div class="item-head">
-              <div>
-                <h3 class="item-title">\${escapeHtml(item.title)}</h3>
-                <div class="item-meta">
-                  <span class="pill" data-status="\${escapeHtml(item.status)}">\${escapeHtml(statusLabel[item.status] || item.status)}</span>
-                  <span class="pill">Priority \${escapeHtml(item.priority)}</span>
-                  <span>Updated \${escapeHtml(formatDate(item.updatedAt))}</span>
-                </div>
-              </div>
-              <button class="danger" data-action="delete">Delete</button>
-            </div>
-            <label>
-              Description
-              <textarea data-field="description">\${escapeHtml(item.description || '')}</textarea>
-            </label>
-            <label>
-              Additional remarks
-              <textarea data-field="additionalRemarks">\${escapeHtml(item.additionalRemarks || '')}</textarea>
-            </label>
-            <div class="item-actions">
-              <label style="flex: 1 1 180px;">
-                Status
-                <select data-field="status">
-                  \${statusOrder.map((status) => \`
-                    <option value="\${status}" \${status === item.status ? 'selected' : ''}>\${statusLabel[status]}</option>
-                  \`).join('')}
-                </select>
-              </label>
-              <label style="flex: 1 1 140px;">
-                Priority
-                <select data-field="priority">
-                  \${[1,2,3,4].map((priority) => \`
-                    <option value="\${priority}" \${priority === item.priority ? 'selected' : ''}>\${priority}</option>
-                  \`).join('')}
-                </select>
-              </label>
-              <div style="display:grid; align-content:end;">
-                <button data-action="save">Save changes</button>
-              </div>
-            </div>
-          </article>
-        \`).join('');
-      }
-
-      async function refresh() {
-        liveStatus.textContent = 'Syncing…';
-        const [itemsResponse, summaryResponse] = await Promise.all([
-          request('/api/items'),
-          request('/api/summary'),
-        ]);
-
-        window.__items = itemsResponse.items;
-        renderStats(summaryResponse.summary);
-        renderInsights(summaryResponse.insights);
-        renderItems(itemsResponse.items);
-        liveStatus.textContent = 'Live';
-        lastUpdated.textContent = new Intl.DateTimeFormat('en-GB', {
-          timeStyle: 'short',
-        }).format(new Date());
-      }
-
-      form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const formData = new FormData(form);
-        try {
-          setNotice('Creating item…');
-          await request('/api/items', {
-            method: 'POST',
-            body: JSON.stringify({
-              title: formData.get('title'),
-              description: formData.get('description'),
-              additionalRemarks: formData.get('additionalRemarks'),
-              priority: Number(formData.get('priority')),
-            }),
-          });
-          form.reset();
-          form.priority.value = '2';
-          await refresh();
-          setNotice('Item added.');
-        } catch (error) {
-          setNotice(error.message, true);
-        }
-      });
-
-      filter.addEventListener('change', () => {
-        renderItems(window.__items || []);
-      });
-
-      itemsEl.addEventListener('click', async (event) => {
-        const button = event.target.closest('button');
-        if (!button) return;
-        const card = event.target.closest('[data-id]');
-        if (!card) return;
-        const id = card.getAttribute('data-id');
-
-        if (button.dataset.action === 'delete') {
-          if (!confirm('Delete this backlog item?')) return;
-          try {
-            setNotice('Deleting item…');
-            await request(\`/api/items/\${encodeURIComponent(id)}\`, { method: 'DELETE' });
-            await refresh();
-            setNotice('Item deleted.');
-          } catch (error) {
-            setNotice(error.message, true);
-          }
-          return;
-        }
-
-        if (button.dataset.action === 'save') {
-          const description = card.querySelector('[data-field="description"]').value;
-          const additionalRemarks = card.querySelector('[data-field="additionalRemarks"]').value;
-          const status = card.querySelector('[data-field="status"]').value;
-          const priority = Number(card.querySelector('[data-field="priority"]').value);
-          try {
-            setNotice('Saving item…');
-            await request(\`/api/items/\${encodeURIComponent(id)}\`, {
-              method: 'PATCH',
-              body: JSON.stringify({
-                description,
-                additionalRemarks,
-                status,
-                priority,
-              }),
-            });
-            await refresh();
-            setNotice('Item saved.');
-          } catch (error) {
-            setNotice(error.message, true);
-          }
-        }
-      });
-
-      refresh().catch((error) => {
-        liveStatus.textContent = 'Offline';
-        setNotice(error.message, true);
-      });
-    </script>
+    <script>${script}</script>
   </body>
 </html>`;
 }
 
+function renderReviewPage(): string {
+  const body = `
+    <section class="hero">
+      <div>
+        <h1 class="title">zo-backlog</h1>
+        <p class="subtitle">
+          Private backlog review for linked Notion data sources. Pick a configured backlog, triage the queue,
+          and keep updates flowing without exposing the service publicly.
+        </p>
+      </div>
+      <div class="card panel stack">
+        <label>
+          <span class="kicker">Backlog</span>
+          <select id="backlogSelect"></select>
+        </label>
+        <div>
+          <div class="kicker">Live status</div>
+          <div id="liveStatus" style="font-size:1.25rem; margin-top:8px; font-weight:600;">Loading…</div>
+        </div>
+        <div class="muted">Active backlog <span id="activeBacklog">Loading…</span></div>
+        <div class="muted">Last refreshed <span id="lastUpdated">just now</span></div>
+      </div>
+    </section>
+
+    <section id="stats" class="stat-grid"></section>
+    <section id="insights" class="insight-grid"></section>
+
+    <section class="grid grid-review">
+      <div class="card panel">
+        <h2>Add item</h2>
+        <p class="muted" style="margin-top:0;">Capture the next thing to review, refine, or finish.</p>
+        <form id="createForm" class="stack">
+          <label>
+            Title
+            <input name="title" placeholder="What needs attention?" required />
+          </label>
+          <label>
+            Description
+            <textarea name="description" placeholder="Notes, context, links, next steps…"></textarea>
+          </label>
+          <label>
+            Additional remarks
+            <textarea name="additionalRemarks" placeholder="Anything extra to carry with the item?"></textarea>
+          </label>
+          <div class="toolbar">
+            <label style="flex:1 1 140px;">
+              Priority
+              <select name="priority">
+                <option value="1">1 - Highest</option>
+                <option value="2" selected>2 - Medium</option>
+                <option value="3">3 - Low</option>
+                <option value="4">4 - Parking lot</option>
+              </select>
+            </label>
+            <div style="display:grid; align-content:end;">
+              <button type="submit">Add backlog item</button>
+            </div>
+          </div>
+        </form>
+        <div id="notice" class="notice"></div>
+      </div>
+
+      <div class="card panel">
+        <div class="toolbar space-between" style="margin-bottom:8px;">
+          <div>
+            <h2 style="margin-bottom:4px;">Queue</h2>
+            <p class="muted" style="margin:0;">Edit items inline. Sort order comes from the backend.</p>
+          </div>
+          <label style="min-width:180px;">
+            Filter
+            <select id="filter">
+              <option value="">All</option>
+              <option value="todo">Todo</option>
+              <option value="doing">Doing</option>
+              <option value="blocked">Blocked</option>
+              <option value="done">Done</option>
+            </select>
+          </label>
+        </div>
+        <div id="items" class="items"></div>
+      </div>
+    </section>
+  `;
+
+  const script = `
+    const statsEl = document.getElementById('stats');
+    const insightsEl = document.getElementById('insights');
+    const itemsEl = document.getElementById('items');
+    const form = document.getElementById('createForm');
+    const notice = document.getElementById('notice');
+    const liveStatus = document.getElementById('liveStatus');
+    const activeBacklog = document.getElementById('activeBacklog');
+    const backlogSelect = document.getElementById('backlogSelect');
+    const lastUpdated = document.getElementById('lastUpdated');
+    const filter = document.getElementById('filter');
+
+    const statusOrder = ['todo', 'doing', 'blocked', 'done'];
+    const statusLabel = {
+      todo: 'Todo',
+      doing: 'Doing',
+      blocked: 'Blocked',
+      done: 'Done',
+    };
+
+    let currentBacklog = '';
+    let currentBacklogLabel = '';
+    window.__items = [];
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    function formatDate(value) {
+      return new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(value));
+    }
+
+    function setNotice(message, isError = false) {
+      notice.textContent = message;
+      notice.style.color = isError ? '#fca5a5' : 'var(--muted)';
+    }
+
+    async function request(path, options) {
+      const response = await fetch(path, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        ...options,
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || ('Request failed (' + response.status + ')'));
+      }
+
+      return data;
+    }
+
+    function backlogPath(path) {
+      if (!currentBacklog) {
+        return path;
+      }
+      const joiner = path.includes('?') ? '&' : '?';
+      return path + joiner + 'backlog=' + encodeURIComponent(currentBacklog);
+    }
+
+    function syncActiveBacklog() {
+      currentBacklog = backlogSelect.value;
+      currentBacklogLabel = backlogSelect.selectedOptions[0]?.textContent || currentBacklog;
+      activeBacklog.textContent = currentBacklogLabel || 'None configured';
+    }
+
+    function renderEmptyReview(message) {
+      statsEl.innerHTML = '';
+      insightsEl.innerHTML = '';
+      itemsEl.innerHTML = '<div class="empty">' + escapeHtml(message) + '</div>';
+    }
+
+    function renderStats(summary) {
+      const cards = [
+        ['Total', summary.totalItems],
+        ['Open', summary.openItems],
+        ['Blocked', summary.blockedItems],
+        ['Done', summary.doneItems],
+      ];
+
+      statsEl.innerHTML = cards.map(([label, value]) => \`
+        <div class="card stat">
+          <div class="label">\${escapeHtml(label)}</div>
+          <div class="value">\${escapeHtml(value)}</div>
+        </div>
+      \`).join('');
+    }
+
+    function renderInsights(insights) {
+      const sections = [
+        ['Work on now', 'What should get your attention first.', insights.workOnNow],
+        ['Deprioritise', 'Safe to push back for now.', insights.deprioritise],
+        ['Delegate away', 'Good candidates to hand off or isolate.', insights.delegateAway],
+      ];
+
+      insightsEl.innerHTML = sections.map(([title, summary, items]) => \`
+        <article class="card insight">
+          <h2>\${escapeHtml(title)}</h2>
+          <div class="muted">\${escapeHtml(summary)}</div>
+          <ul>
+            \${(items.length ? items : [{ title: 'None right now', priority: '', status: '' }]).slice(0, 4).map((item) => \`
+              <li>
+                \${escapeHtml(item.title)}
+                \${item.priority ? \`<span class="muted"> · P\${escapeHtml(item.priority)} · \${escapeHtml(statusLabel[item.status] || item.status)}</span>\` : ''}
+              </li>
+            \`).join('')}
+          </ul>
+        </article>
+      \`).join('');
+    }
+
+    function renderItems(items) {
+      const selected = filter.value;
+      const visible = selected ? items.filter((item) => item.status === selected) : items;
+
+      if (!visible.length) {
+        itemsEl.innerHTML = '<div class="empty">No items in this view.</div>';
+        return;
+      }
+
+      itemsEl.innerHTML = visible.map((item) => \`
+        <article class="card item" data-id="\${escapeHtml(item.id)}">
+          <div class="item-head">
+            <div>
+              <h3 class="item-title">\${escapeHtml(item.title)}</h3>
+              <div class="item-meta">
+                <span class="pill" data-status="\${escapeHtml(item.status)}">\${escapeHtml(statusLabel[item.status] || item.status)}</span>
+                <span class="pill">Priority \${escapeHtml(item.priority)}</span>
+                <span>Updated \${escapeHtml(formatDate(item.updatedAt))}</span>
+              </div>
+            </div>
+            <button class="danger" data-action="delete">Delete</button>
+          </div>
+          <label>
+            Description
+            <textarea data-field="description">\${escapeHtml(item.description || '')}</textarea>
+          </label>
+          <label>
+            Additional remarks
+            <textarea data-field="additionalRemarks">\${escapeHtml(item.additionalRemarks || '')}</textarea>
+          </label>
+          <div class="toolbar">
+            <label style="flex:1 1 180px;">
+              Status
+              <select data-field="status">
+                \${statusOrder.map((status) => \`
+                  <option value="\${status}" \${status === item.status ? 'selected' : ''}>\${statusLabel[status]}</option>
+                \`).join('')}
+              </select>
+            </label>
+            <label style="flex:1 1 140px;">
+              Priority
+              <select data-field="priority">
+                \${[1, 2, 3, 4].map((priority) => \`
+                  <option value="\${priority}" \${priority === item.priority ? 'selected' : ''}>\${priority}</option>
+                \`).join('')}
+              </select>
+            </label>
+            <div style="display:grid; align-content:end;">
+              <button data-action="save">Save changes</button>
+            </div>
+          </div>
+        </article>
+      \`).join('');
+    }
+
+    async function loadBacklogs() {
+      const response = await request('/api/backlogs');
+      backlogSelect.innerHTML = response.backlogs.map((backlog) => \`
+        <option value="\${escapeHtml(backlog.key)}">\${escapeHtml(backlog.label)}</option>
+      \`).join('');
+
+      if (!response.backlogs.length) {
+        backlogSelect.disabled = true;
+        currentBacklog = '';
+        currentBacklogLabel = '';
+        activeBacklog.textContent = 'None configured';
+        return false;
+      }
+
+      currentBacklog = response.defaultBacklogKey || response.backlogs[0].key;
+      backlogSelect.value = currentBacklog;
+      backlogSelect.disabled = response.backlogs.length <= 1;
+      syncActiveBacklog();
+      return true;
+    }
+
+    async function refresh() {
+      if (!currentBacklog) {
+        liveStatus.textContent = 'No backlog configured';
+        renderEmptyReview('Open Admin to add and test a backlog first.');
+        return;
+      }
+
+      liveStatus.textContent = currentBacklogLabel ? ('Syncing ' + currentBacklogLabel + '…') : 'Syncing…';
+      const [itemsResponse, summaryResponse] = await Promise.all([
+        request(backlogPath('/api/items')),
+        request(backlogPath('/api/summary')),
+      ]);
+
+      window.__items = itemsResponse.items || [];
+      renderStats(summaryResponse.summary);
+      renderInsights(summaryResponse.insights);
+      renderItems(window.__items);
+      liveStatus.textContent = window.__items.length + ' item' + (window.__items.length === 1 ? '' : 's') + ' loaded';
+      lastUpdated.textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!currentBacklog) {
+        setNotice('Add a backlog from Admin first.', true);
+        return;
+      }
+
+      const formData = new FormData(form);
+      try {
+        setNotice('Creating item…');
+        await request(backlogPath('/api/items'), {
+          method: 'POST',
+          body: JSON.stringify({
+            title: formData.get('title'),
+            description: formData.get('description'),
+            additionalRemarks: formData.get('additionalRemarks'),
+            priority: Number(formData.get('priority')),
+          }),
+        });
+        form.reset();
+        form.querySelector('select[name="priority"]').value = '2';
+        await refresh();
+        setNotice('Item created.');
+      } catch (error) {
+        setNotice(error.message, true);
+      }
+    });
+
+    filter.addEventListener('change', () => {
+      renderItems(window.__items || []);
+    });
+
+    backlogSelect.addEventListener('change', async () => {
+      syncActiveBacklog();
+      try {
+        await refresh();
+        setNotice('Loaded ' + currentBacklogLabel + '.');
+      } catch (error) {
+        setNotice(error.message, true);
+      }
+    });
+
+    itemsEl.addEventListener('click', async (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+
+      const card = button.closest('[data-id]');
+      const id = card?.dataset.id;
+      if (!id) return;
+
+      if (button.dataset.action === 'delete') {
+        if (!confirm('Delete this backlog item?')) return;
+        try {
+          setNotice('Deleting item…');
+          await request(backlogPath('/api/items/' + encodeURIComponent(id)), { method: 'DELETE' });
+          await refresh();
+          setNotice('Item deleted.');
+        } catch (error) {
+          setNotice(error.message, true);
+        }
+        return;
+      }
+
+      if (button.dataset.action === 'save') {
+        const description = card.querySelector('[data-field="description"]').value;
+        const additionalRemarks = card.querySelector('[data-field="additionalRemarks"]').value;
+        const status = card.querySelector('[data-field="status"]').value;
+        const priority = Number(card.querySelector('[data-field="priority"]').value);
+        try {
+          setNotice('Saving item…');
+          await request(backlogPath('/api/items/' + encodeURIComponent(id)), {
+            method: 'PATCH',
+            body: JSON.stringify({
+              description,
+              additionalRemarks,
+              status,
+              priority,
+            }),
+          });
+          await refresh();
+          setNotice('Item updated.');
+        } catch (error) {
+          setNotice(error.message, true);
+        }
+      }
+    });
+
+    loadBacklogs()
+      .then((hasBacklogs) => hasBacklogs ? refresh() : renderEmptyReview('Open Admin to add and test a backlog first.'))
+      .catch((error) => {
+        liveStatus.textContent = 'Offline';
+        renderEmptyReview('Unable to load backlog data.');
+        setNotice(error.message, true);
+      });
+  `;
+
+  return renderFrame("review", body, script);
+}
+
+function renderAdminPage(): string {
+  const body = `
+    <section class="hero">
+      <div>
+        <h1 class="title">Admin</h1>
+        <p class="subtitle">
+          Manage encrypted Notion account connections and linked backlog definitions. Credentials are stored
+          in Turso after app-side encryption, while backlog items stay in Notion.
+        </p>
+      </div>
+      <div class="card panel stack">
+        <div>
+          <div class="kicker">Service mode</div>
+          <div style="font-size:1.25rem; margin-top:8px; font-weight:600;">Private admin surface</div>
+        </div>
+        <div class="muted">Use this page to add accounts, test them, and map Notion data sources into reviewable backlogs.</div>
+        <div id="adminNotice" class="notice"></div>
+      </div>
+    </section>
+
+    <section class="grid grid-admin">
+      <div class="card panel stack">
+        <div>
+          <h2>Notion accounts</h2>
+          <p class="muted" style="margin:0;">Add one account per token/workspace pairing. Tokens are encrypted before storage.</p>
+        </div>
+        <form id="accountForm" class="stack">
+          <input type="hidden" name="accountId" />
+          <div class="field-grid">
+            <label>
+              Account label
+              <input name="label" placeholder="Personal Notion" required />
+            </label>
+            <label>
+              Workspace name
+              <input name="workspaceName" placeholder="Optional display name" />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              Notion token
+              <input name="notionToken" type="password" placeholder="Paste internal integration token" />
+            </label>
+            <label>
+              Notion version
+              <input name="notionVersion" placeholder="2026-03-11" />
+            </label>
+          </div>
+          <div class="toolbar">
+            <button type="submit">Save account</button>
+            <button type="button" id="accountCancel" class="secondary">Reset</button>
+          </div>
+        </form>
+        <div id="accountsList" class="admin-list"></div>
+      </div>
+
+      <div class="card panel stack">
+        <div>
+          <h2>Linked backlogs</h2>
+          <p class="muted" style="margin:0;">Define each reviewable backlog by key, account, data source id, and mapping labels.</p>
+        </div>
+        <form id="backlogForm" class="stack">
+          <input type="hidden" name="backlogId" />
+          <div class="field-grid">
+            <label>
+              Backlog key
+              <input name="key" placeholder="team_ops" required />
+            </label>
+            <label>
+              Backlog label
+              <input name="label" placeholder="Ops Team" required />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              Linked account
+              <select name="notionAccountId" id="backlogAccountSelect"></select>
+            </label>
+            <label>
+              Notion data source id
+              <input name="notionDataSourceId" placeholder="Data source id" required />
+            </label>
+          </div>
+          <label style="display:flex; gap:10px; align-items:center;">
+            <input type="checkbox" name="isDefault" />
+            <span>Make this the default backlog</span>
+          </label>
+          <details>
+            <summary>Advanced Notion mapping</summary>
+            <div class="stack" style="margin-top:12px;">
+              <div class="field-grid">
+                <label>
+                  Title property
+                  <input name="propertyTitle" placeholder="Name" />
+                </label>
+                <label>
+                  Description property
+                  <input name="propertyDescription" placeholder="Description" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Additional remarks property
+                  <input name="propertyAdditionalRemarks" placeholder="Additional Remarks" />
+                </label>
+                <label>
+                  Status property
+                  <input name="propertyStatus" placeholder="Status" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Priority property
+                  <input name="propertyPriority" placeholder="Priority" />
+                </label>
+                <div></div>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Todo status label
+                  <input name="statusTodo" placeholder="Todo" />
+                </label>
+                <label>
+                  Doing status label
+                  <input name="statusDoing" placeholder="Doing" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Blocked status label
+                  <input name="statusBlocked" placeholder="Blocked" />
+                </label>
+                <label>
+                  Done status label
+                  <input name="statusDone" placeholder="Done" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Priority 1 label
+                  <input name="priority1" placeholder="1" />
+                </label>
+                <label>
+                  Priority 2 label
+                  <input name="priority2" placeholder="2" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Priority 3 label
+                  <input name="priority3" placeholder="3" />
+                </label>
+                <label>
+                  Priority 4 label
+                  <input name="priority4" placeholder="4" />
+                </label>
+              </div>
+            </div>
+          </details>
+          <div class="toolbar">
+            <button type="submit">Save backlog</button>
+            <button type="button" id="backlogCancel" class="secondary">Reset</button>
+          </div>
+        </form>
+        <div id="backlogsList" class="admin-list"></div>
+      </div>
+    </section>
+  `;
+
+  const script = `
+    const adminNotice = document.getElementById('adminNotice');
+    const accountForm = document.getElementById('accountForm');
+    const backlogForm = document.getElementById('backlogForm');
+    const accountsList = document.getElementById('accountsList');
+    const backlogsList = document.getElementById('backlogsList');
+    const accountCancel = document.getElementById('accountCancel');
+    const backlogCancel = document.getElementById('backlogCancel');
+    const backlogAccountSelect = document.getElementById('backlogAccountSelect');
+
+    let adminState = {
+      defaults: null,
+      accounts: [],
+      backlogs: [],
+    };
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    function validationPill(ok, message) {
+      if (ok === true) {
+        return '<span class="pill ok">Healthy</span>';
+      }
+      if (ok === false) {
+        return '<span class="pill error">Needs attention</span>';
+      }
+      return '<span class="pill neutral">' + escapeHtml(message || 'Not tested yet') + '</span>';
+    }
+
+    function setNotice(message, isError = false) {
+      adminNotice.textContent = message;
+      adminNotice.style.color = isError ? '#fca5a5' : 'var(--muted)';
+    }
+
+    async function request(path, options) {
+      const response = await fetch(path, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        ...options,
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || ('Request failed (' + response.status + ')'));
+      }
+      return data;
+    }
+
+    function populateAccountSelect() {
+      if (!adminState.accounts.length) {
+        backlogAccountSelect.innerHTML = '<option value="">Add an account first</option>';
+        backlogAccountSelect.disabled = true;
+        return;
+      }
+
+      backlogAccountSelect.disabled = false;
+      backlogAccountSelect.innerHTML = adminState.accounts.map((account) => \`
+        <option value="\${escapeHtml(account.id)}">\${escapeHtml(account.label)}</option>
+      \`).join('');
+    }
+
+    function resetAccountForm() {
+      accountForm.reset();
+      accountForm.elements.accountId.value = '';
+      if (adminState.defaults) {
+        accountForm.elements.notionVersion.value = adminState.defaults.notionVersion;
+      }
+    }
+
+    function resetBacklogForm() {
+      backlogForm.reset();
+      backlogForm.elements.backlogId.value = '';
+      if (adminState.defaults) {
+        backlogForm.elements.propertyTitle.value = adminState.defaults.notionProperties.title;
+        backlogForm.elements.propertyDescription.value = adminState.defaults.notionProperties.description;
+        backlogForm.elements.propertyAdditionalRemarks.value = adminState.defaults.notionProperties.additionalRemarks;
+        backlogForm.elements.propertyStatus.value = adminState.defaults.notionProperties.status;
+        backlogForm.elements.propertyPriority.value = adminState.defaults.notionProperties.priority;
+        backlogForm.elements.statusTodo.value = adminState.defaults.notionStatusNames.todo;
+        backlogForm.elements.statusDoing.value = adminState.defaults.notionStatusNames.doing;
+        backlogForm.elements.statusBlocked.value = adminState.defaults.notionStatusNames.blocked;
+        backlogForm.elements.statusDone.value = adminState.defaults.notionStatusNames.done;
+        backlogForm.elements.priority1.value = adminState.defaults.notionPriorityNames['1'];
+        backlogForm.elements.priority2.value = adminState.defaults.notionPriorityNames['2'];
+        backlogForm.elements.priority3.value = adminState.defaults.notionPriorityNames['3'];
+        backlogForm.elements.priority4.value = adminState.defaults.notionPriorityNames['4'];
+      }
+      if (adminState.accounts.length) {
+        backlogForm.elements.notionAccountId.value = adminState.accounts[0].id;
+      }
+    }
+
+    function renderAccounts() {
+      if (!adminState.accounts.length) {
+        accountsList.innerHTML = '<div class="empty">No accounts yet. Add one above.</div>';
+        return;
+      }
+
+      accountsList.innerHTML = adminState.accounts.map((account) => \`
+        <article class="card entity" data-entity="account" data-id="\${escapeHtml(account.id)}">
+          <div class="entity-head">
+            <div>
+              <h3 class="entity-title">\${escapeHtml(account.label)}</h3>
+              <div class="entity-meta">
+                \${validationPill(account.lastValidationOk, 'Not tested yet')}
+                <span class="pill neutral">Version \${escapeHtml(account.notionVersion)}</span>
+                <span class="pill neutral">\${escapeHtml(account.backlogCount)} linked backlog\${account.backlogCount === 1 ? '' : 's'}</span>
+              </div>
+            </div>
+            <div class="toolbar">
+              <button type="button" class="secondary" data-action="edit-account">Edit</button>
+              <button type="button" class="warning" data-action="test-account">Test</button>
+              <button type="button" class="danger" data-action="delete-account">Delete</button>
+            </div>
+          </div>
+          <div class="muted">Workspace: \${escapeHtml(account.workspaceName || 'Not set')}</div>
+          <div class="muted">Last validation: \${escapeHtml(account.lastValidatedAt || 'Never')} \${account.lastValidationMessage ? '· ' + escapeHtml(account.lastValidationMessage) : ''}</div>
+        </article>
+      \`).join('');
+    }
+
+    function renderBacklogs() {
+      if (!adminState.backlogs.length) {
+        backlogsList.innerHTML = '<div class="empty">No backlogs yet. Add one above after creating an account.</div>';
+        return;
+      }
+
+      backlogsList.innerHTML = adminState.backlogs.map((backlog) => \`
+        <article class="card entity" data-entity="backlog" data-id="\${escapeHtml(backlog.id)}">
+          <div class="entity-head">
+            <div>
+              <h3 class="entity-title">\${escapeHtml(backlog.label)}</h3>
+              <div class="entity-meta">
+                <span class="pill neutral">Key \${escapeHtml(backlog.key)}</span>
+                <span class="pill neutral">Account \${escapeHtml(backlog.notionAccountLabel)}</span>
+                \${backlog.isDefault ? '<span class="pill default">Default</span>' : ''}
+                \${validationPill(backlog.lastValidationOk, 'Not tested yet')}
+              </div>
+            </div>
+            <div class="toolbar">
+              <button type="button" class="secondary" data-action="edit-backlog">Edit</button>
+              <button type="button" class="warning" data-action="test-backlog">Test</button>
+              \${backlog.isDefault ? '' : '<button type="button" class="secondary" data-action="default-backlog">Set default</button>'}
+              <button type="button" class="danger" data-action="delete-backlog">Delete</button>
+            </div>
+          </div>
+          <div class="muted">Data source id: \${escapeHtml(backlog.notionDataSourceId)}</div>
+          <div class="muted">Last validation: \${escapeHtml(backlog.lastValidatedAt || 'Never')} \${backlog.lastValidationMessage ? '· ' + escapeHtml(backlog.lastValidationMessage) : ''}</div>
+        </article>
+      \`).join('');
+    }
+
+    async function loadState(resetForms = false) {
+      adminState = await request('/api/admin/state');
+      populateAccountSelect();
+      renderAccounts();
+      renderBacklogs();
+      if (resetForms) {
+        resetAccountForm();
+        resetBacklogForm();
+      }
+    }
+
+    function fillAccountForm(account) {
+      accountForm.elements.accountId.value = account.id;
+      accountForm.elements.label.value = account.label;
+      accountForm.elements.workspaceName.value = account.workspaceName || '';
+      accountForm.elements.notionVersion.value = account.notionVersion || '';
+      accountForm.elements.notionToken.value = '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function fillBacklogForm(backlog) {
+      backlogForm.elements.backlogId.value = backlog.id;
+      backlogForm.elements.key.value = backlog.key;
+      backlogForm.elements.label.value = backlog.label;
+      backlogForm.elements.notionAccountId.value = backlog.notionAccountId;
+      backlogForm.elements.notionDataSourceId.value = backlog.notionDataSourceId;
+      backlogForm.elements.isDefault.checked = Boolean(backlog.isDefault);
+      backlogForm.elements.propertyTitle.value = backlog.notionProperties.title;
+      backlogForm.elements.propertyDescription.value = backlog.notionProperties.description;
+      backlogForm.elements.propertyAdditionalRemarks.value = backlog.notionProperties.additionalRemarks;
+      backlogForm.elements.propertyStatus.value = backlog.notionProperties.status;
+      backlogForm.elements.propertyPriority.value = backlog.notionProperties.priority;
+      backlogForm.elements.statusTodo.value = backlog.notionStatusNames.todo;
+      backlogForm.elements.statusDoing.value = backlog.notionStatusNames.doing;
+      backlogForm.elements.statusBlocked.value = backlog.notionStatusNames.blocked;
+      backlogForm.elements.statusDone.value = backlog.notionStatusNames.done;
+      backlogForm.elements.priority1.value = backlog.notionPriorityNames['1'];
+      backlogForm.elements.priority2.value = backlog.notionPriorityNames['2'];
+      backlogForm.elements.priority3.value = backlog.notionPriorityNames['3'];
+      backlogForm.elements.priority4.value = backlog.notionPriorityNames['4'];
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    accountForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const formData = new FormData(accountForm);
+      const accountId = formData.get('accountId');
+      const payload = {
+        label: formData.get('label'),
+        workspaceName: formData.get('workspaceName'),
+        notionVersion: formData.get('notionVersion'),
+      };
+
+      const notionToken = String(formData.get('notionToken') || '').trim();
+      if (notionToken) {
+        payload.notionToken = notionToken;
+      }
+
+      if (!accountId && !notionToken) {
+        setNotice('Notion token is required for a new account.', true);
+        return;
+      }
+
+      try {
+        setNotice(accountId ? 'Updating account…' : 'Creating account…');
+        await request(accountId ? ('/api/admin/accounts/' + encodeURIComponent(accountId)) : '/api/admin/accounts', {
+          method: accountId ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        await loadState(true);
+        setNotice(accountId ? 'Account updated.' : 'Account created.');
+      } catch (error) {
+        setNotice(error.message, true);
+      }
+    });
+
+    backlogForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!adminState.accounts.length) {
+        setNotice('Add an account first.', true);
+        return;
+      }
+
+      const formData = new FormData(backlogForm);
+      const backlogId = formData.get('backlogId');
+      const payload = {
+        key: formData.get('key'),
+        label: formData.get('label'),
+        notionAccountId: formData.get('notionAccountId'),
+        notionDataSourceId: formData.get('notionDataSourceId'),
+        isDefault: formData.get('isDefault') === 'on',
+        propertyTitle: formData.get('propertyTitle'),
+        propertyDescription: formData.get('propertyDescription'),
+        propertyAdditionalRemarks: formData.get('propertyAdditionalRemarks'),
+        propertyStatus: formData.get('propertyStatus'),
+        propertyPriority: formData.get('propertyPriority'),
+        statusTodo: formData.get('statusTodo'),
+        statusDoing: formData.get('statusDoing'),
+        statusBlocked: formData.get('statusBlocked'),
+        statusDone: formData.get('statusDone'),
+        priority1: formData.get('priority1'),
+        priority2: formData.get('priority2'),
+        priority3: formData.get('priority3'),
+        priority4: formData.get('priority4'),
+      };
+
+      try {
+        setNotice(backlogId ? 'Updating backlog…' : 'Creating backlog…');
+        await request(backlogId ? ('/api/admin/backlogs/' + encodeURIComponent(backlogId)) : '/api/admin/backlogs', {
+          method: backlogId ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        await loadState(true);
+        setNotice(backlogId ? 'Backlog updated.' : 'Backlog created.');
+      } catch (error) {
+        setNotice(error.message, true);
+      }
+    });
+
+    accountCancel.addEventListener('click', () => {
+      resetAccountForm();
+      setNotice('Account form reset.');
+    });
+
+    backlogCancel.addEventListener('click', () => {
+      resetBacklogForm();
+      setNotice('Backlog form reset.');
+    });
+
+    accountsList.addEventListener('click', async (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const card = button.closest('[data-entity="account"]');
+      const id = card?.dataset.id;
+      if (!id) return;
+
+      const account = adminState.accounts.find((entry) => entry.id === id);
+      if (!account) return;
+
+      if (button.dataset.action === 'edit-account') {
+        fillAccountForm(account);
+        return;
+      }
+
+      if (button.dataset.action === 'test-account') {
+        try {
+          setNotice('Testing account…');
+          const result = await request('/api/admin/accounts/' + encodeURIComponent(id) + '/test', {
+            method: 'POST',
+          });
+          await loadState(false);
+          setNotice(result.message, !result.ok);
+        } catch (error) {
+          setNotice(error.message, true);
+        }
+        return;
+      }
+
+      if (button.dataset.action === 'delete-account') {
+        if (!confirm('Delete this account? Linked backlogs must be removed first.')) return;
+        try {
+          setNotice('Deleting account…');
+          await request('/api/admin/accounts/' + encodeURIComponent(id), { method: 'DELETE' });
+          await loadState(true);
+          setNotice('Account deleted.');
+        } catch (error) {
+          setNotice(error.message, true);
+        }
+      }
+    });
+
+    backlogsList.addEventListener('click', async (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const card = button.closest('[data-entity="backlog"]');
+      const id = card?.dataset.id;
+      if (!id) return;
+
+      const backlog = adminState.backlogs.find((entry) => entry.id === id);
+      if (!backlog) return;
+
+      if (button.dataset.action === 'edit-backlog') {
+        fillBacklogForm(backlog);
+        return;
+      }
+
+      if (button.dataset.action === 'test-backlog') {
+        try {
+          setNotice('Testing backlog…');
+          const result = await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/test', {
+            method: 'POST',
+          });
+          await loadState(false);
+          setNotice(result.message, !result.ok);
+        } catch (error) {
+          setNotice(error.message, true);
+        }
+        return;
+      }
+
+      if (button.dataset.action === 'default-backlog') {
+        try {
+          setNotice('Setting default backlog…');
+          await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/default', { method: 'POST' });
+          await loadState(false);
+          setNotice('Default backlog updated.');
+        } catch (error) {
+          setNotice(error.message, true);
+        }
+        return;
+      }
+
+      if (button.dataset.action === 'delete-backlog') {
+        if (!confirm('Delete this linked backlog?')) return;
+        try {
+          setNotice('Deleting backlog…');
+          await request('/api/admin/backlogs/' + encodeURIComponent(id), { method: 'DELETE' });
+          await loadState(true);
+          setNotice('Backlog deleted.');
+        } catch (error) {
+          setNotice(error.message, true);
+        }
+      }
+    });
+
+    loadState(true).catch((error) => {
+      setNotice(error.message, true);
+    });
+  `;
+
+  return renderFrame("admin", body, script);
+}
+
+async function resolveBacklogSelection(requestedKey?: unknown) {
+  const key = typeof requestedKey === "string" && requestedKey.trim() ? requestedKey.trim() : undefined;
+  const selection = await registry.getRuntimeBacklogSelection(key ?? null);
+  if (selection) {
+    let store = storeCache.get(selection.cacheKey);
+    if (!store) {
+      store = new NotionBacklogStore(selection.config);
+      storeCache.set(selection.cacheKey, store);
+    }
+
+    return {
+      backlog: selection.backlog,
+      store,
+    };
+  }
+
+  const backlogs = await registry.listReviewBacklogs();
+  return {
+    error: backlogs.length === 0 ? "no backlogs configured" : "unknown backlog",
+    status: backlogs.length === 0 ? 503 : 400,
+  };
+}
+
+function jsonError(c: Context, error: unknown) {
+  if (error instanceof RegistryError) {
+    return c.json({ error: error.message }, error.status as 400 | 404 | 409);
+  }
+
+  console.error(error);
+  return c.json({ error: "internal error" }, 500);
+}
+
+app.get("/health", async (c) => {
+  const overview = await registry.getBacklogOverview();
+  return c.json({
+    ok: true,
+    service: "zo-backlog",
+    backlogCount: overview.backlogs.length,
+    defaultBacklogKey: overview.defaultBacklogKey,
+  });
+});
+
+app.get("/api/backlogs", async (c) => c.json(await registry.getBacklogOverview()));
+
 app.get("/api/items", async (c) => {
+  const selection = await resolveBacklogSelection(c.req.query("backlog"));
+  if ("error" in selection) {
+    return c.json({ error: selection.error }, selection.status as 400 | 503);
+  }
+
   const status = c.req.query("status");
   if (status && !isStatus(status)) {
     return c.json({ error: "invalid status filter" }, 400);
   }
 
-  const db = getDb();
-  const items = await listItems(db, isStatus(status) ? status : undefined);
-
-  return c.json({ items });
+  const items = await selection.store.listItems(isStatus(status) ? status : undefined);
+  return c.json({ backlog: selection.backlog, items });
 });
 
 app.get("/api/summary", async (c) => {
-  const db = getDb();
-  const [summary, insights] = await Promise.all([getSummary(db), getInsights(db)]);
-  return c.json({ summary, insights });
+  const selection = await resolveBacklogSelection(c.req.query("backlog"));
+  if ("error" in selection) {
+    return c.json({ error: selection.error }, selection.status as 400 | 503);
+  }
+
+  const items = await selection.store.listItems();
+  return c.json({
+    backlog: selection.backlog,
+    summary: buildSummary(items),
+    insights: buildInsights(items),
+  });
 });
 
 app.post("/api/items", async (c) => {
   const body = (await c.req.json().catch(() => null)) as
     | {
+        backlog?: unknown;
         title?: unknown;
         description?: unknown;
         additionalRemarks?: unknown;
@@ -946,13 +1389,17 @@ app.post("/api/items", async (c) => {
       }
     | null;
 
+  const selection = await resolveBacklogSelection(body?.backlog ?? c.req.query("backlog"));
+  if ("error" in selection) {
+    return c.json({ error: selection.error }, selection.status as 400 | 503);
+  }
+
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   if (!title) {
     return c.json({ error: "title is required" }, 400);
   }
 
-  const db = getDb();
-  const result = await createItem(db, {
+  const result = await selection.store.createItem({
     title,
     description: body?.description,
     additionalRemarks: body?.additionalRemarks,
@@ -964,22 +1411,27 @@ app.post("/api/items", async (c) => {
     return c.json({ error: result.error }, result.statusCode);
   }
 
-  return c.json(result, 201);
+  return c.json({ backlog: selection.backlog, ...result }, 201);
 });
 
 app.get("/api/items/:id", async (c) => {
-  const db = getDb();
-  const item = await getItemById(db, c.req.param("id"));
+  const selection = await resolveBacklogSelection(c.req.query("backlog"));
+  if ("error" in selection) {
+    return c.json({ error: selection.error }, selection.status as 400 | 503);
+  }
+
+  const item = await selection.store.getItemById(c.req.param("id"));
   if (!item) {
     return c.json({ error: "not found" }, 404);
   }
 
-  return c.json({ item });
+  return c.json({ backlog: selection.backlog, item });
 });
 
 app.patch("/api/items/:id", async (c) => {
   const body = (await c.req.json().catch(() => null)) as
     | {
+        backlog?: unknown;
         title?: unknown;
         description?: unknown;
         additionalRemarks?: unknown;
@@ -988,64 +1440,99 @@ app.patch("/api/items/:id", async (c) => {
       }
     | null;
 
-  const db = getDb();
-  const result = await updateItem(db, c.req.param("id"), body ?? {});
+  const selection = await resolveBacklogSelection(body?.backlog ?? c.req.query("backlog"));
+  if ("error" in selection) {
+    return c.json({ error: selection.error }, selection.status as 400 | 503);
+  }
+
+  const result = await selection.store.updateItem(c.req.param("id"), body ?? {});
   if ("error" in result) {
     return c.json({ error: result.error }, result.statusCode);
   }
 
-  return c.json(result);
+  return c.json({ backlog: selection.backlog, ...result });
 });
 
 app.delete("/api/items/:id", async (c) => {
-  const db = getDb();
-  const result = await deleteItem(db, c.req.param("id"));
+  const selection = await resolveBacklogSelection(c.req.query("backlog"));
+  if ("error" in selection) {
+    return c.json({ error: selection.error }, selection.status as 400 | 503);
+  }
+
+  const result = await selection.store.deleteItem(c.req.param("id"));
   if ("error" in result) {
     return c.json({ error: result.error }, result.statusCode);
   }
 
-  return c.json(result);
+  return c.json({ backlog: selection.backlog, ...result });
 });
 
-app.get("/api/tool", (c) =>
-  c.json({
+app.get("/api/tool", async (c) => {
+  const overview = await registry.getBacklogOverview();
+  return c.json({
     name: "zo-backlog",
-    description: "Tool-first backlog backend for Zo",
+    description: "Private backlog service for review plus admin-managed Notion account and backlog registry.",
     actions: ["review", "summary", "list", "get", "create", "update", "delete"],
-  })
-);
+    backlogSelection: {
+      defaultBacklogKey: overview.defaultBacklogKey,
+      backlogs: overview.backlogs,
+      queryParam: "backlog",
+      bodyField: "backlog",
+    },
+  });
+});
 
 app.post("/api/tool", async (c) => {
   const body = (await c.req.json().catch(() => null)) as
     | {
         action?: unknown;
+        backlog?: unknown;
         id?: unknown;
         title?: unknown;
         description?: unknown;
         additionalRemarks?: unknown;
-        status?: unknown;
         priority?: unknown;
+        status?: unknown;
       }
     | null;
 
   const action = typeof body?.action === "string" ? body.action.trim() : "";
-  const db = getDb();
+  const selection = await resolveBacklogSelection(body?.backlog ?? c.req.query("backlog"));
+  if ("error" in selection) {
+    return c.json({ error: selection.error }, selection.status as 400 | 503);
+  }
 
   if (action === "review") {
-    const [items, summary, insights] = await Promise.all([listItems(db), getSummary(db), getInsights(db)]);
-    return c.json({ action, items, summary, insights });
+    const items = await selection.store.listItems();
+    return c.json({
+      action,
+      backlog: selection.backlog,
+      items,
+      summary: buildSummary(items),
+      insights: buildInsights(items),
+    });
   }
 
   if (action === "summary") {
-    return c.json({ action, summary: await getSummary(db) });
+    const items = await selection.store.listItems();
+    return c.json({
+      action,
+      backlog: selection.backlog,
+      summary: buildSummary(items),
+    });
   }
 
   if (action === "list") {
-    const status = typeof body?.status === "string" && isStatus(body.status) ? body.status : undefined;
+    const requestedStatus = typeof body?.status === "string" ? body.status.trim() : "";
+    const status = isStatus(requestedStatus) ? requestedStatus : undefined;
     if (body?.status !== undefined && status === undefined) {
       return c.json({ error: "invalid status filter" }, 400);
     }
-    return c.json({ action, items: await listItems(db, status) });
+    return c.json({
+      action,
+      backlog: selection.backlog,
+      items: await selection.store.listItems(status),
+    });
   }
 
   if (action === "get") {
@@ -1053,11 +1540,11 @@ app.post("/api/tool", async (c) => {
     if (!id) {
       return c.json({ error: "id is required" }, 400);
     }
-    const item = await getItemById(db, id);
+    const item = await selection.store.getItemById(id);
     if (!item) {
       return c.json({ error: "not found" }, 404);
     }
-    return c.json({ action, item });
+    return c.json({ action, backlog: selection.backlog, item });
   }
 
   if (action === "create") {
@@ -1065,19 +1552,17 @@ app.post("/api/tool", async (c) => {
     if (!title) {
       return c.json({ error: "title is required" }, 400);
     }
-    const result = await createItem(db, {
+    const result = await selection.store.createItem({
       title,
       description: body?.description,
       additionalRemarks: body?.additionalRemarks,
-      status: body?.status,
       priority: body?.priority,
+      status: body?.status,
     });
-
     if ("error" in result) {
       return c.json({ error: result.error }, result.statusCode);
     }
-
-    return c.json({ action, ...result }, 201);
+    return c.json({ action, backlog: selection.backlog, ...result }, 201);
   }
 
   if (action === "update") {
@@ -1085,12 +1570,12 @@ app.post("/api/tool", async (c) => {
     if (!id) {
       return c.json({ error: "id is required" }, 400);
     }
-    const result = await updateItem(db, id, body ?? {});
+    const result = await selection.store.updateItem(id, body ?? {});
     if ("error" in result) {
       return c.json({ error: result.error }, result.statusCode);
     }
-    const item = await getItemById(db, id);
-    return c.json({ action, ...result, item });
+    const item = await selection.store.getItemById(id);
+    return c.json({ action, backlog: selection.backlog, ...result, item });
   }
 
   if (action === "delete") {
@@ -1098,31 +1583,105 @@ app.post("/api/tool", async (c) => {
     if (!id) {
       return c.json({ error: "id is required" }, 400);
     }
-    const result = await deleteItem(db, id);
+    const result = await selection.store.deleteItem(id);
     if ("error" in result) {
       return c.json({ error: result.error }, result.statusCode);
     }
-    return c.json({ action, ...result });
+    return c.json({ action, backlog: selection.backlog, ...result });
   }
 
   return c.json(
-    {
-      error: "invalid action",
-      allowedActions: ["review", "summary", "list", "get", "create", "update", "delete"],
-    },
+    { error: "unknown action", supportedActions: ["review", "summary", "list", "get", "create", "update", "delete"] },
     400
   );
 });
 
-app.get("/", (c) => c.html(renderPage()));
+app.get("/api/admin/state", async (c) => c.json(await registry.getAdminState()));
+
+app.post("/api/admin/accounts", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    return c.json(await registry.createAccount(body ?? {}), 201);
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.patch("/api/admin/accounts/:id", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    return c.json(await registry.updateAccount(c.req.param("id"), body ?? {}));
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.delete("/api/admin/accounts/:id", async (c) => {
+  try {
+    await registry.deleteAccount(c.req.param("id"));
+    return c.json({ ok: true });
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.post("/api/admin/accounts/:id/test", async (c) => {
+  try {
+    return c.json(await registry.testAccount(c.req.param("id")));
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.post("/api/admin/backlogs", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    return c.json(await registry.createBacklog(body ?? {}), 201);
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.patch("/api/admin/backlogs/:id", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    return c.json(await registry.updateBacklog(c.req.param("id"), body ?? {}));
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.delete("/api/admin/backlogs/:id", async (c) => {
+  try {
+    await registry.deleteBacklog(c.req.param("id"));
+    return c.json({ ok: true });
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.post("/api/admin/backlogs/:id/default", async (c) => {
+  try {
+    return c.json(await registry.setDefaultBacklog(c.req.param("id")));
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.post("/api/admin/backlogs/:id/test", async (c) => {
+  try {
+    return c.json(await registry.testBacklog(c.req.param("id")));
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
+app.get("/", (c) => c.html(renderReviewPage()));
+app.get("/admin", (c) => c.html(renderAdminPage()));
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
 
-const env = loadEnv();
-await ensureSchema(getDb());
 Bun.serve({
   port: env.port,
   fetch: app.fetch,
 });
-
-console.log(`zo-backlog backend running on http://localhost:${env.port}`);
