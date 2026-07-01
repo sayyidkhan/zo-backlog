@@ -19,7 +19,7 @@ function appPath(path: string): string {
   return path === "/" ? env.appBasePath : `${env.appBasePath}${path}`;
 }
 
-function sharedStyles(activePage: "review" | "admin"): string {
+function sharedStyles(activePage: "intro" | "admin"): string {
   return `
     :root {
       color-scheme: dark;
@@ -36,7 +36,7 @@ function sharedStyles(activePage: "review" | "admin"): string {
       --ok: #4ade80;
       --warn: #fbbf24;
       --shadow: 0 18px 60px rgba(0, 0, 0, 0.42);
-      --page-active: ${activePage === "review" ? "rgba(20, 184, 166, 0.2)" : "rgba(56, 189, 248, 0.2)"};
+      --page-active: ${activePage === "intro" ? "rgba(20, 184, 166, 0.2)" : "rgba(56, 189, 248, 0.2)"};
     }
     * { box-sizing: border-box; }
     body {
@@ -91,6 +91,21 @@ function sharedStyles(activePage: "review" | "admin"): string {
       color: var(--text);
       background: var(--page-active);
       border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .action-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-weight: 600;
+      background: linear-gradient(135deg, var(--accent), #0f766e);
+    }
+    .action-link.secondary {
+      background: rgba(15, 23, 42, 0.9);
+      border-color: var(--line);
     }
     .hero {
       display: grid;
@@ -471,7 +486,7 @@ function sharedStyles(activePage: "review" | "admin"): string {
   `;
 }
 
-function renderFrame(activePage: "review" | "admin", body: string, script: string): string {
+function renderFrame(activePage: "intro" | "admin", body: string, script: string): string {
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -488,7 +503,7 @@ function renderFrame(activePage: "review" | "admin", body: string, script: strin
           <span>zo-backlog</span>
         </div>
         <nav class="nav">
-          <a href="${appPath("/")}" class="${activePage === "review" ? "active" : ""}">Review</a>
+          <a href="${appPath("/")}" class="${activePage === "intro" ? "active" : ""}">Intro</a>
           <a href="${appPath("/admin")}" class="${activePage === "admin" ? "active" : ""}">Admin</a>
         </nav>
       </div>
@@ -499,114 +514,85 @@ function renderFrame(activePage: "review" | "admin", body: string, script: strin
 </html>`;
 }
 
-function renderReviewPage(): string {
+function renderIntroPage(): string {
   const body = `
     <section class="hero">
       <div>
+        <div class="section-label">Private control surface</div>
         <h1 class="title">zo-backlog</h1>
         <p class="subtitle">
-          Private backlog review for linked Notion data sources. Pick a configured backlog, triage the queue,
-          and keep updates flowing without exposing the service publicly.
+          Connect Notion workspaces, register routed backlogs, and keep credential handling in Turso while the
+          actual backlog items remain in Notion.
         </p>
+        <div id="introNotice" class="notice"></div>
+        <div class="toolbar" style="margin-top:16px;">
+          <a href="${appPath("/admin")}" class="action-link">Open admin</a>
+        </div>
       </div>
       <div class="card panel stack">
-        <label>
-          <span class="kicker">Backlog</span>
-          <select id="backlogSelect"></select>
-        </label>
         <div>
-          <div class="kicker">Live status</div>
-          <div id="liveStatus" style="font-size:1.25rem; margin-top:8px; font-weight:600;">Loading…</div>
+          <div class="section-label">Operating model</div>
+          <div style="font-size:1.25rem; margin-top:8px; font-weight:600;">Notion-managed backlogs</div>
         </div>
-        <div class="muted">Active backlog <span id="activeBacklog">Loading…</span></div>
-        <div class="muted">Last refreshed <span id="lastUpdated">just now</span></div>
+        <div class="muted">Use Admin to connect accounts, attach data sources, and pick a default backlog. Item creation and daily workflow stay in Notion.</div>
+        <a href="${appPath("/admin")}" class="action-link secondary">Go to setup</a>
       </div>
     </section>
 
-    <section id="stats" class="stat-grid"></section>
+    <section id="stats" class="stat-grid">
+      <div class="card stat">
+        <div class="label">Accounts</div>
+        <div id="introAccounts" class="value">0</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Backlogs</div>
+        <div id="introBacklogs" class="value">0</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Default</div>
+        <div id="introDefault" class="value">None</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Storage</div>
+        <div class="value">Notion</div>
+      </div>
+    </section>
+
     <section id="insights" class="insight-grid"></section>
 
-    <section class="grid grid-review">
-      <div class="card panel">
-        <h2>Add item</h2>
-        <p class="muted" style="margin-top:0;">Capture the next thing to review, refine, or finish.</p>
-        <form id="createForm" class="stack">
-          <label>
-            Title
-            <input name="title" placeholder="What needs attention?" required />
-          </label>
-          <label>
-            Description
-            <textarea name="description" placeholder="Notes, context, links, next steps…"></textarea>
-          </label>
-          <label>
-            Additional remarks
-            <textarea name="additionalRemarks" placeholder="Anything extra to carry with the item?"></textarea>
-          </label>
-          <div class="toolbar">
-            <label style="flex:1 1 140px;">
-              Priority
-              <select name="priority">
-                <option value="1">1 - Highest</option>
-                <option value="2" selected>2 - Medium</option>
-                <option value="3">3 - Low</option>
-                <option value="4">4 - Parking lot</option>
-              </select>
-            </label>
-            <div style="display:grid; align-content:end;">
-              <button type="submit">Add backlog item</button>
-            </div>
-          </div>
-        </form>
-        <div id="notice" class="notice"></div>
-      </div>
-
-      <div class="card panel">
-        <div class="toolbar space-between" style="margin-bottom:8px;">
-          <div>
-            <h2 style="margin-bottom:4px;">Queue</h2>
-            <p class="muted" style="margin:0;">Edit items inline. Sort order comes from the backend.</p>
-          </div>
-          <label style="min-width:180px;">
-            Filter
-            <select id="filter">
-              <option value="">All</option>
-              <option value="todo">Todo</option>
-              <option value="doing">Doing</option>
-              <option value="blocked">Blocked</option>
-              <option value="done">Done</option>
-            </select>
-          </label>
+    <section class="grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+      <div class="card panel stack">
+        <div>
+          <div class="section-label">How it works</div>
+          <h2 style="margin:4px 0 0;">One registry, many backlogs</h2>
         </div>
-        <div id="items" class="items"></div>
+        <div class="muted">Store encrypted Notion account connections in Turso, map each backlog to a data source, and keep the actual queue inside Notion where the team already works.</div>
+        <div class="stack">
+          <div class="pill neutral">1. Connect a Notion account</div>
+          <div class="pill neutral">2. Register a routed backlog</div>
+          <div class="pill neutral">3. Set a default and test the mapping</div>
+        </div>
+      </div>
+      <div class="card panel stack">
+        <div>
+          <div class="section-label">Linked backlogs</div>
+          <h2 style="margin:4px 0 0;">Current setup</h2>
+        </div>
+        <div id="introBacklogList" class="items">
+          <div class="empty">Loading configured backlogs…</div>
+        </div>
       </div>
     </section>
   `;
 
   const script = `
     const APP_BASE_PATH = ${JSON.stringify(env.appBasePath)};
-    const statsEl = document.getElementById('stats');
+    const introNotice = document.getElementById('introNotice');
+    const introAccounts = document.getElementById('introAccounts');
+    const introBacklogs = document.getElementById('introBacklogs');
+    const introDefault = document.getElementById('introDefault');
+    const introBacklogList = document.getElementById('introBacklogList');
     const insightsEl = document.getElementById('insights');
-    const itemsEl = document.getElementById('items');
-    const form = document.getElementById('createForm');
-    const notice = document.getElementById('notice');
-    const liveStatus = document.getElementById('liveStatus');
-    const activeBacklog = document.getElementById('activeBacklog');
-    const backlogSelect = document.getElementById('backlogSelect');
-    const lastUpdated = document.getElementById('lastUpdated');
-    const filter = document.getElementById('filter');
-
-    const statusOrder = ['todo', 'doing', 'blocked', 'done'];
-    const statusLabel = {
-      todo: 'Todo',
-      doing: 'Doing',
-      blocked: 'Blocked',
-      done: 'Done',
-    };
-
-    let currentBacklog = '';
-    let currentBacklogLabel = '';
-    window.__items = [];
 
     function escapeHtml(value) {
       return String(value)
@@ -615,18 +601,6 @@ function renderReviewPage(): string {
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;')
         .replaceAll("'", '&#39;');
-    }
-
-    function formatDate(value) {
-      return new Intl.DateTimeFormat('en-GB', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      }).format(new Date(value));
-    }
-
-    function setNotice(message, isError = false) {
-      notice.textContent = message;
-      notice.style.color = isError ? '#fca5a5' : 'var(--muted)';
     }
 
     function appPath(path) {
@@ -651,259 +625,86 @@ function renderReviewPage(): string {
       return data;
     }
 
-    function backlogPath(path) {
-      if (!currentBacklog) {
-        return path;
-      }
-      const joiner = path.includes('?') ? '&' : '?';
-      return path + joiner + 'backlog=' + encodeURIComponent(currentBacklog);
+    function setNotice(message, isError = false) {
+      introNotice.textContent = message;
+      introNotice.style.color = isError ? '#fca5a5' : 'var(--muted)';
     }
 
-    function syncActiveBacklog() {
-      currentBacklog = backlogSelect.value;
-      currentBacklogLabel = backlogSelect.selectedOptions[0]?.textContent || currentBacklog;
-      activeBacklog.textContent = currentBacklogLabel || 'None configured';
-    }
-
-    function renderEmptyReview(message) {
-      statsEl.innerHTML = '';
-      insightsEl.innerHTML = '';
-      itemsEl.innerHTML = '<div class="empty">' + escapeHtml(message) + '</div>';
-    }
-
-    function renderStats(summary) {
-      const cards = [
-        ['Total', summary.totalItems],
-        ['Open', summary.openItems],
-        ['Blocked', summary.blockedItems],
-        ['Done', summary.doneItems],
-      ];
-
-      statsEl.innerHTML = cards.map(([label, value]) => \`
-        <div class="card stat">
-          <div class="label">\${escapeHtml(label)}</div>
-          <div class="value">\${escapeHtml(value)}</div>
-        </div>
-      \`).join('');
-    }
-
-    function renderInsights(insights) {
+    function renderWorkflowCards(backlogs) {
       const sections = [
-        ['Work on now', 'What should get your attention first.', insights.workOnNow],
-        ['Deprioritise', 'Safe to push back for now.', insights.deprioritise],
-        ['Delegate away', 'Good candidates to hand off or isolate.', insights.delegateAway],
+        ['Accounts', 'Encrypted workspace credentials live in Turso and are only decrypted when the backend needs to call Notion.', backlogs.length ? 'Configured and reusable across multiple backlogs.' : 'No accounts linked yet.'],
+        ['Backlogs', 'Each backlog points to one Notion data source plus a field mapping for predictable routing.', backlogs.length ? backlogs.length + ' linked backlog' + (backlogs.length === 1 ? '' : 's') + ' available.' : 'Add your first backlog from Admin.'],
+        ['Operating flow', 'Use Admin as the registry surface. Teams keep daily item movement inside Notion.', backlogs.find((entry) => entry.isDefault) ? 'Default backlog is ready.' : 'Choose a default backlog once you have more than one.'],
       ];
 
-      insightsEl.innerHTML = sections.map(([title, summary, items]) => \`
+      insightsEl.innerHTML = sections.map(([title, summary, detail]) => \`
         <article class="card insight">
           <h2>\${escapeHtml(title)}</h2>
           <div class="muted">\${escapeHtml(summary)}</div>
-          <ul>
-            \${(items.length ? items : [{ title: 'None right now', priority: '', status: '' }]).slice(0, 4).map((item) => \`
-              <li>
-                \${escapeHtml(item.title)}
-                \${item.priority ? \`<span class="muted"> · P\${escapeHtml(item.priority)} · \${escapeHtml(statusLabel[item.status] || item.status)}</span>\` : ''}
-              </li>
-            \`).join('')}
-          </ul>
+          <div class="muted">\${escapeHtml(detail)}</div>
         </article>
       \`).join('');
     }
 
-    function renderItems(items) {
-      const selected = filter.value;
-      const visible = selected ? items.filter((item) => item.status === selected) : items;
-
-      if (!visible.length) {
-        itemsEl.innerHTML = '<div class="empty">No items in this view.</div>';
+    function renderBacklogs(backlogs) {
+      if (!backlogs.length) {
+        introBacklogList.innerHTML = '<div class="empty">No linked backlogs yet. Open Admin to add your first routed backlog.</div>';
         return;
       }
 
-      itemsEl.innerHTML = visible.map((item) => \`
-        <article class="card item" data-id="\${escapeHtml(item.id)}">
+      introBacklogList.innerHTML = backlogs.map((backlog) => \`
+        <article class="card item">
           <div class="item-head">
             <div>
-              <h3 class="item-title">\${escapeHtml(item.title)}</h3>
+              <h3 class="item-title">\${escapeHtml(backlog.label)}</h3>
               <div class="item-meta">
-                <span class="pill" data-status="\${escapeHtml(item.status)}">\${escapeHtml(statusLabel[item.status] || item.status)}</span>
-                <span class="pill">Priority \${escapeHtml(item.priority)}</span>
-                <span>Updated \${escapeHtml(formatDate(item.updatedAt))}</span>
+                <span class="pill neutral">Key \${escapeHtml(backlog.key)}</span>
+                <span class="pill neutral">\${escapeHtml(backlog.notionAccountLabel)}</span>
+                \${backlog.isDefault ? '<span class="pill default">Default</span>' : ''}
               </div>
             </div>
-            <button class="danger" data-action="delete">Delete</button>
           </div>
-          <label>
-            Description
-            <textarea data-field="description">\${escapeHtml(item.description || '')}</textarea>
-          </label>
-          <label>
-            Additional remarks
-            <textarea data-field="additionalRemarks">\${escapeHtml(item.additionalRemarks || '')}</textarea>
-          </label>
-          <div class="toolbar">
-            <label style="flex:1 1 180px;">
-              Status
-              <select data-field="status">
-                \${statusOrder.map((status) => \`
-                  <option value="\${status}" \${status === item.status ? 'selected' : ''}>\${statusLabel[status]}</option>
-                \`).join('')}
-              </select>
-            </label>
-            <label style="flex:1 1 140px;">
-              Priority
-              <select data-field="priority">
-                \${[1, 2, 3, 4].map((priority) => \`
-                  <option value="\${priority}" \${priority === item.priority ? 'selected' : ''}>\${priority}</option>
-                \`).join('')}
-              </select>
-            </label>
-            <div style="display:grid; align-content:end;">
-              <button data-action="save">Save changes</button>
-            </div>
-          </div>
+          <div class="entity-note">Data source <span class="codeish">\${escapeHtml(backlog.notionDataSourceId)}</span></div>
+          <div class="muted">Validation: \${escapeHtml(backlog.lastValidationMessage || 'Not tested yet')}</div>
         </article>
       \`).join('');
     }
 
-    async function loadBacklogs() {
-      const response = await request('/api/backlogs');
-      backlogSelect.innerHTML = response.backlogs.map((backlog) => \`
-        <option value="\${escapeHtml(backlog.key)}">\${escapeHtml(backlog.label)}</option>
-      \`).join('');
-
-      if (!response.backlogs.length) {
-        backlogSelect.disabled = true;
-        currentBacklog = '';
-        currentBacklogLabel = '';
-        activeBacklog.textContent = 'None configured';
-        return false;
-      }
-
-      currentBacklog = response.defaultBacklogKey || response.backlogs[0].key;
-      backlogSelect.value = currentBacklog;
-      backlogSelect.disabled = response.backlogs.length <= 1;
-      syncActiveBacklog();
-      return true;
-    }
-
-    async function refresh() {
-      if (!currentBacklog) {
-        liveStatus.textContent = 'No backlog configured';
-        renderEmptyReview('Open Admin to add and test a backlog first.');
-        return;
-      }
-
-      liveStatus.textContent = currentBacklogLabel ? ('Syncing ' + currentBacklogLabel + '…') : 'Syncing…';
-      const [itemsResponse, summaryResponse] = await Promise.all([
-        request(backlogPath('/api/items')),
-        request(backlogPath('/api/summary')),
-      ]);
-
-      window.__items = itemsResponse.items || [];
-      renderStats(summaryResponse.summary);
-      renderInsights(summaryResponse.insights);
-      renderItems(window.__items);
-      liveStatus.textContent = window.__items.length + ' item' + (window.__items.length === 1 ? '' : 's') + ' loaded';
-      lastUpdated.textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    }
-
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (!currentBacklog) {
-        setNotice('Add a backlog from Admin first.', true);
-        return;
-      }
-
-      const formData = new FormData(form);
+    async function loadIntro() {
       try {
-        setNotice('Creating item…');
-        await request(backlogPath('/api/items'), {
-          method: 'POST',
-          body: JSON.stringify({
-            title: formData.get('title'),
-            description: formData.get('description'),
-            additionalRemarks: formData.get('additionalRemarks'),
-            priority: Number(formData.get('priority')),
-          }),
-        });
-        form.reset();
-        form.querySelector('select[name="priority"]').value = '2';
-        await refresh();
-        setNotice('Item created.');
+        const state = await request('/api/admin/state');
+        introAccounts.textContent = String(state.accounts.length);
+        introBacklogs.textContent = String(state.backlogs.length);
+        const defaultBacklog = state.backlogs.find((entry) => entry.isDefault);
+        introDefault.textContent = defaultBacklog ? defaultBacklog.label : 'None';
+        renderWorkflowCards(state.backlogs);
+        renderBacklogs(state.backlogs);
+        if (!state.accounts.length) {
+          setNotice('Open Admin to connect your first Notion workspace.');
+          return;
+        }
+        if (!state.backlogs.length) {
+          setNotice('Accounts are ready. Next step is adding a backlog mapping in Admin.');
+          return;
+        }
+        setNotice('Registry looks healthy. Use Admin to manage accounts and backlog routing.');
       } catch (error) {
         setNotice(error.message, true);
+        introBacklogList.innerHTML = '<div class="empty">Unable to load setup details right now.</div>';
+        insightsEl.innerHTML = \`
+          <article class="card insight">
+            <h2>Unavailable</h2>
+            <div class="muted">The intro page could not load the current registry state.</div>
+            <div class="muted">Open Admin once the service is healthy again.</div>
+          </article>
+        \`;
       }
-    });
+    }
 
-    filter.addEventListener('change', () => {
-      renderItems(window.__items || []);
-    });
-
-    backlogSelect.addEventListener('change', async () => {
-      syncActiveBacklog();
-      try {
-        await refresh();
-        setNotice('Loaded ' + currentBacklogLabel + '.');
-      } catch (error) {
-        setNotice(error.message, true);
-      }
-    });
-
-    itemsEl.addEventListener('click', async (event) => {
-      const button = event.target.closest('button');
-      if (!button) return;
-
-      const card = button.closest('[data-id]');
-      const id = card?.dataset.id;
-      if (!id) return;
-
-      if (button.dataset.action === 'delete') {
-        if (!confirm('Delete this backlog item?')) return;
-        try {
-          setNotice('Deleting item…');
-          await request(backlogPath('/api/items/' + encodeURIComponent(id)), { method: 'DELETE' });
-          await refresh();
-          setNotice('Item deleted.');
-        } catch (error) {
-          setNotice(error.message, true);
-        }
-        return;
-      }
-
-      if (button.dataset.action === 'save') {
-        const description = card.querySelector('[data-field="description"]').value;
-        const additionalRemarks = card.querySelector('[data-field="additionalRemarks"]').value;
-        const status = card.querySelector('[data-field="status"]').value;
-        const priority = Number(card.querySelector('[data-field="priority"]').value);
-        try {
-          setNotice('Saving item…');
-          await request(backlogPath('/api/items/' + encodeURIComponent(id)), {
-            method: 'PATCH',
-            body: JSON.stringify({
-              description,
-              additionalRemarks,
-              status,
-              priority,
-            }),
-          });
-          await refresh();
-          setNotice('Item updated.');
-        } catch (error) {
-          setNotice(error.message, true);
-        }
-      }
-    });
-
-    loadBacklogs()
-      .then((hasBacklogs) => hasBacklogs ? refresh() : renderEmptyReview('Open Admin to add and test a backlog first.'))
-      .catch((error) => {
-        liveStatus.textContent = 'Offline';
-        renderEmptyReview('Unable to load backlog data.');
-        setNotice(error.message, true);
-      });
+    loadIntro();
   `;
 
-  return renderFrame("review", body, script);
+  return renderFrame("intro", body, script);
 }
 
 function renderAdminPage(): string {
@@ -945,125 +746,16 @@ function renderAdminPage(): string {
 
       <div id="backlogsPanel" class="admin-panel hidden">
         <div class="admin-column">
-          <div class="card composer">
-            <div class="composer-head">
-              <div class="section-label">Backlogs</div>
-              <h2 class="section-title">Register a routed backlog</h2>
-              <p class="section-copy">Define the backlog key, link it to an account, and keep the Notion field mapping close to the source so review mode stays predictable.</p>
-            </div>
-            <div class="subtle-rule"></div>
-            <form id="backlogForm" class="stack">
-            <input type="hidden" name="backlogId" />
-            <div class="field-grid">
-              <label>
-                Backlog key
-                <input name="key" placeholder="team_ops" required />
-              </label>
-              <label>
-                Backlog label
-                <input name="label" placeholder="Ops Team" required />
-              </label>
-            </div>
-            <div class="field-grid">
-              <label>
-                Linked account
-                <select name="notionAccountId" id="backlogAccountSelect"></select>
-              </label>
-              <label>
-                Notion data source id
-                <input name="notionDataSourceId" placeholder="Data source id" required />
-              </label>
-            </div>
-            <label class="inline-toggle">
-              <input type="checkbox" name="isDefault" />
-              <span>Make this the default backlog</span>
-            </label>
-            <details>
-              <summary>Advanced Notion mapping</summary>
-              <div class="stack" style="margin-top:12px;">
-                <div class="field-grid">
-                  <label>
-                    Title property
-                    <input name="propertyTitle" placeholder="Name" />
-                  </label>
-                  <label>
-                    Description property
-                    <input name="propertyDescription" placeholder="Description" />
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label>
-                    Additional remarks property
-                    <input name="propertyAdditionalRemarks" placeholder="Additional Remarks" />
-                  </label>
-                  <label>
-                    Status property
-                    <input name="propertyStatus" placeholder="Status" />
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label>
-                    Priority property
-                    <input name="propertyPriority" placeholder="Priority" />
-                  </label>
-                  <div></div>
-                </div>
-                <div class="field-grid">
-                  <label>
-                    Todo status label
-                    <input name="statusTodo" placeholder="Todo" />
-                  </label>
-                  <label>
-                    Doing status label
-                    <input name="statusDoing" placeholder="Doing" />
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label>
-                    Blocked status label
-                    <input name="statusBlocked" placeholder="Blocked" />
-                  </label>
-                  <label>
-                    Done status label
-                    <input name="statusDone" placeholder="Done" />
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label>
-                    Priority 1 label
-                    <input name="priority1" placeholder="1" />
-                  </label>
-                  <label>
-                    Priority 2 label
-                    <input name="priority2" placeholder="2" />
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label>
-                    Priority 3 label
-                    <input name="priority3" placeholder="3" />
-                  </label>
-                  <label>
-                    Priority 4 label
-                    <input name="priority4" placeholder="4" />
-                  </label>
-                </div>
-              </div>
-            </details>
-            <div class="toolbar">
-              <button type="submit">Save backlog</button>
-              <button type="button" id="backlogCancel" class="secondary">Reset</button>
-            </div>
-            </form>
-          </div>
-
           <div class="card panel stack">
             <div class="list-head">
               <div>
                 <div class="section-label">Active</div>
                 <h2 style="margin:4px 0 0;">Linked backlogs</h2>
               </div>
-              <p class="muted">Default backlog, validation state, and source mapping live here.</p>
+              <div class="list-actions">
+                <p class="muted">Default backlog, validation state, and source mapping live here.</p>
+                <button type="button" id="addBacklogButton">Add backlog</button>
+              </div>
             </div>
             <div id="backlogsList" class="admin-list"></div>
           </div>
@@ -1112,6 +804,124 @@ function renderAdminPage(): string {
         </form>
       </div>
     </div>
+
+    <div id="backlogModal" class="modal-shell hidden" aria-hidden="true">
+      <div class="modal-backdrop" data-close-backlog-modal="true"></div>
+      <div class="card modal-card stack" role="dialog" aria-modal="true" aria-labelledby="backlogModalTitle">
+        <div class="modal-head">
+          <div class="composer-head">
+            <div class="section-label">Backlogs</div>
+            <h2 id="backlogModalTitle" class="section-title">Register a routed backlog</h2>
+            <p id="backlogModalCopy" class="section-copy">Define the backlog key, link it to an account, and keep the Notion field mapping close to the source so Notion stays predictable.</p>
+          </div>
+          <button type="button" id="backlogModalClose" class="secondary" data-close-backlog-modal="true">Close</button>
+        </div>
+        <div class="subtle-rule"></div>
+        <form id="backlogForm" class="stack">
+          <input type="hidden" name="backlogId" />
+          <div class="field-grid">
+            <label>
+              Backlog key
+              <input name="key" placeholder="team_ops" required />
+            </label>
+            <label>
+              Backlog label
+              <input name="label" placeholder="Ops Team" required />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              Linked account
+              <select name="notionAccountId" id="backlogAccountSelect"></select>
+            </label>
+            <label>
+              Notion data source id
+              <input name="notionDataSourceId" placeholder="Data source id" required />
+            </label>
+          </div>
+          <label class="inline-toggle">
+            <input type="checkbox" name="isDefault" />
+            <span>Make this the default backlog</span>
+          </label>
+          <details>
+            <summary>Advanced Notion mapping</summary>
+            <div class="stack" style="margin-top:12px;">
+              <div class="field-grid">
+                <label>
+                  Title property
+                  <input name="propertyTitle" placeholder="Name" />
+                </label>
+                <label>
+                  Description property
+                  <input name="propertyDescription" placeholder="Description" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Additional remarks property
+                  <input name="propertyAdditionalRemarks" placeholder="Additional Remarks" />
+                </label>
+                <label>
+                  Status property
+                  <input name="propertyStatus" placeholder="Status" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Priority property
+                  <input name="propertyPriority" placeholder="Priority" />
+                </label>
+                <div></div>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Todo status label
+                  <input name="statusTodo" placeholder="Todo" />
+                </label>
+                <label>
+                  Doing status label
+                  <input name="statusDoing" placeholder="Doing" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Blocked status label
+                  <input name="statusBlocked" placeholder="Blocked" />
+                </label>
+                <label>
+                  Done status label
+                  <input name="statusDone" placeholder="Done" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Priority 1 label
+                  <input name="priority1" placeholder="1" />
+                </label>
+                <label>
+                  Priority 2 label
+                  <input name="priority2" placeholder="2" />
+                </label>
+              </div>
+              <div class="field-grid">
+                <label>
+                  Priority 3 label
+                  <input name="priority3" placeholder="3" />
+                </label>
+                <label>
+                  Priority 4 label
+                  <input name="priority4" placeholder="4" />
+                </label>
+              </div>
+            </div>
+          </details>
+          <div class="toolbar">
+            <button type="submit" id="backlogSubmitButton">Save backlog</button>
+            <button type="button" id="backlogCancel" class="secondary">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
   `;
 
   const script = `
@@ -1122,11 +932,17 @@ function renderAdminPage(): string {
     const accountsPanel = document.getElementById('accountsPanel');
     const backlogsPanel = document.getElementById('backlogsPanel');
     const addAccountButton = document.getElementById('addAccountButton');
+    const addBacklogButton = document.getElementById('addBacklogButton');
     const accountModal = document.getElementById('accountModal');
     const accountModalTitle = document.getElementById('accountModalTitle');
     const accountModalCopy = document.getElementById('accountModalCopy');
     const accountModalClose = document.getElementById('accountModalClose');
     const accountSubmitButton = document.getElementById('accountSubmitButton');
+    const backlogModal = document.getElementById('backlogModal');
+    const backlogModalTitle = document.getElementById('backlogModalTitle');
+    const backlogModalCopy = document.getElementById('backlogModalCopy');
+    const backlogModalClose = document.getElementById('backlogModalClose');
+    const backlogSubmitButton = document.getElementById('backlogSubmitButton');
     const accountForm = document.getElementById('accountForm');
     const backlogForm = document.getElementById('backlogForm');
     const accountsList = document.getElementById('accountsList');
@@ -1169,6 +985,8 @@ function renderAdminPage(): string {
       const showAccounts = tab === 'accounts';
       if (!showAccounts) {
         closeAccountModal(false);
+      } else {
+        closeBacklogModal(false);
       }
       accountsTab.classList.toggle('active', showAccounts);
       backlogsTab.classList.toggle('active', !showAccounts);
@@ -1242,6 +1060,9 @@ function renderAdminPage(): string {
       if (adminState.accounts.length) {
         backlogForm.elements.notionAccountId.value = adminState.accounts[0].id;
       }
+      backlogModalTitle.textContent = 'Register a routed backlog';
+      backlogModalCopy.textContent = 'Define the backlog key, link it to an account, and keep the Notion field mapping close to the source so Notion stays predictable.';
+      backlogSubmitButton.textContent = 'Save backlog';
     }
 
     function renderAccounts() {
@@ -1277,7 +1098,7 @@ function renderAdminPage(): string {
 
     function renderBacklogs() {
       if (!adminState.backlogs.length) {
-        backlogsList.innerHTML = '<div class="empty">No backlogs yet. Add one above after creating an account.</div>';
+        backlogsList.innerHTML = '<div class="empty">No backlogs yet. Use the Add backlog button after connecting an account.</div>';
         return;
       }
 
@@ -1335,6 +1156,21 @@ function renderAdminPage(): string {
       document.body.style.overflow = '';
     }
 
+    function openBacklogModal() {
+      backlogModal.classList.remove('hidden');
+      backlogModal.setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeBacklogModal(shouldReset = true) {
+      if (shouldReset) {
+        resetBacklogForm();
+      }
+      backlogModal.classList.add('hidden');
+      backlogModal.setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+    }
+
     function fillAccountForm(account) {
       setActiveTab('accounts');
       resetAccountForm();
@@ -1351,6 +1187,7 @@ function renderAdminPage(): string {
 
     function fillBacklogForm(backlog) {
       setActiveTab('backlogs');
+      resetBacklogForm();
       backlogForm.elements.backlogId.value = backlog.id;
       backlogForm.elements.key.value = backlog.key;
       backlogForm.elements.label.value = backlog.label;
@@ -1370,7 +1207,10 @@ function renderAdminPage(): string {
       backlogForm.elements.priority2.value = backlog.notionPriorityNames['2'];
       backlogForm.elements.priority3.value = backlog.notionPriorityNames['3'];
       backlogForm.elements.priority4.value = backlog.notionPriorityNames['4'];
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      backlogModalTitle.textContent = 'Edit backlog routing';
+      backlogModalCopy.textContent = 'Update labels, data source mapping, default selection, or any of the advanced property names used for this backlog.';
+      backlogSubmitButton.textContent = 'Save changes';
+      openBacklogModal();
     }
 
     accountsTab.addEventListener('click', () => {
@@ -1387,8 +1227,18 @@ function renderAdminPage(): string {
       openAccountModal();
     });
 
+    addBacklogButton.addEventListener('click', () => {
+      setActiveTab('backlogs');
+      resetBacklogForm();
+      openBacklogModal();
+    });
+
     accountModalClose.addEventListener('click', () => {
       closeAccountModal(true);
+    });
+
+    backlogModalClose.addEventListener('click', () => {
+      closeBacklogModal(true);
     });
 
     accountModal.addEventListener('click', (event) => {
@@ -1398,9 +1248,20 @@ function renderAdminPage(): string {
       }
     });
 
+    backlogModal.addEventListener('click', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.dataset.closeBacklogModal === 'true') {
+        closeBacklogModal(true);
+      }
+    });
+
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !accountModal.classList.contains('hidden')) {
         closeAccountModal(true);
+        return;
+      }
+      if (event.key === 'Escape' && !backlogModal.classList.contains('hidden')) {
+        closeBacklogModal(true);
       }
     });
 
@@ -1475,6 +1336,7 @@ function renderAdminPage(): string {
           body: JSON.stringify(payload),
         });
         await loadState(true);
+        closeBacklogModal(true);
         setNotice(backlogId ? 'Backlog updated.' : 'Backlog created.');
       } catch (error) {
         setNotice(error.message, true);
@@ -1486,8 +1348,7 @@ function renderAdminPage(): string {
     });
 
     backlogCancel.addEventListener('click', () => {
-      resetBacklogForm();
-      setNotice('Backlog form reset.');
+      closeBacklogModal(true);
     });
 
     accountsList.addEventListener('click', async (event) => {
@@ -1968,7 +1829,7 @@ app.post(appPath("/api/admin/backlogs/:id/test"), async (c) => {
   }
 });
 
-app.get(appPath("/"), (c) => c.html(renderReviewPage()));
+app.get(appPath("/"), (c) => c.html(renderIntroPage()));
 app.get(appPath("/admin"), (c) => c.html(renderAdminPage()));
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
