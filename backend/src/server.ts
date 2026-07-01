@@ -141,33 +141,6 @@ function sharedStyles(activePage: "review" | "admin"): string {
       display: grid;
       gap: 16px;
     }
-    .hero-card {
-      min-height: 100%;
-      justify-content: space-between;
-    }
-    .hero-metrics {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .hero-metric {
-      padding: 14px 16px;
-      border-radius: 16px;
-      border: 1px solid rgba(148, 163, 184, 0.14);
-      background: rgba(9, 14, 27, 0.52);
-    }
-    .hero-metric .value {
-      font-size: 1.45rem;
-      font-weight: 700;
-      letter-spacing: -0.04em;
-    }
-    .hero-metric .label {
-      margin-top: 6px;
-      color: var(--muted);
-      font-size: 0.8rem;
-      text-transform: uppercase;
-      letter-spacing: 0.14em;
-    }
     .section-copy {
       margin: 0;
       color: var(--muted);
@@ -189,6 +162,37 @@ function sharedStyles(activePage: "review" | "admin"): string {
       display: grid;
       gap: 16px;
       padding: 20px;
+    }
+    .modal-shell {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .modal-shell.hidden {
+      display: none;
+    }
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(4, 8, 18, 0.7);
+      backdrop-filter: blur(12px);
+    }
+    .modal-card {
+      position: relative;
+      width: min(880px, 100%);
+      max-height: calc(100vh - 48px);
+      overflow: auto;
+      padding: 20px;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: start;
     }
     .composer-head {
       display: grid;
@@ -233,6 +237,13 @@ function sharedStyles(activePage: "review" | "admin"): string {
     }
     .list-head p {
       margin: 0;
+    }
+    .list-actions {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
     .inline-toggle {
       display:flex;
@@ -439,9 +450,6 @@ function sharedStyles(activePage: "review" | "admin"): string {
     }
     @media (max-width: 1040px) {
       .hero, .grid-review, .grid-admin, .insight-grid {
-        grid-template-columns: 1fr;
-      }
-      .hero-metrics {
         grid-template-columns: 1fr;
       }
       .stat-grid {
@@ -909,27 +917,6 @@ function renderAdminPage(): string {
         </p>
         <div id="adminNotice" class="notice"></div>
       </div>
-      <div class="card panel stack hero-card">
-        <div>
-          <div class="kicker">Service mode</div>
-          <div style="font-size:1.25rem; margin-top:8px; font-weight:600;">Private admin surface</div>
-        </div>
-        <div class="muted">Use this page to add accounts, test them, and map Notion data sources into reviewable backlogs.</div>
-        <div class="hero-metrics">
-          <div class="hero-metric">
-            <div id="overviewAccounts" class="value">0</div>
-            <div class="label">Accounts</div>
-          </div>
-          <div class="hero-metric">
-            <div id="overviewBacklogs" class="value">0</div>
-            <div class="label">Backlogs</div>
-          </div>
-          <div class="hero-metric">
-            <div id="overviewDefault" class="value">None</div>
-            <div class="label">Default</div>
-          </div>
-        </div>
-      </div>
     </section>
 
     <section class="admin-tabs" aria-label="Admin sections">
@@ -940,49 +927,16 @@ function renderAdminPage(): string {
     <section class="admin-panels">
       <div id="accountsPanel" class="admin-panel">
         <div class="admin-column">
-          <div class="card composer">
-            <div class="composer-head">
-              <div class="section-label">Accounts</div>
-              <h2 class="section-title">Connect a Notion workspace</h2>
-              <p class="section-copy">Add one account per token and workspace pairing. Tokens are encrypted before storage and only decrypted when the backend needs to call Notion.</p>
-            </div>
-            <div class="subtle-rule"></div>
-            <form id="accountForm" class="stack">
-            <input type="hidden" name="accountId" />
-            <div class="field-grid">
-              <label>
-                Account label
-                <input name="label" placeholder="Personal Notion" required />
-              </label>
-              <label>
-                Workspace name
-                <input name="workspaceName" placeholder="Optional display name" />
-              </label>
-            </div>
-            <div class="field-grid">
-              <label>
-                Notion token
-                <input name="notionToken" type="password" placeholder="Paste internal integration token" />
-              </label>
-              <label>
-                Notion version
-                <input name="notionVersion" placeholder="2026-03-11" />
-              </label>
-            </div>
-            <div class="toolbar">
-              <button type="submit">Save account</button>
-              <button type="button" id="accountCancel" class="secondary">Reset</button>
-            </div>
-            </form>
-          </div>
-
           <div class="card panel stack">
             <div class="list-head">
               <div>
                 <div class="section-label">Connected</div>
                 <h2 style="margin:4px 0 0;">Notion accounts</h2>
               </div>
-              <p class="muted">Edit labels, retest connections, or rotate tokens from here.</p>
+              <div class="list-actions">
+                <p class="muted">Edit labels, retest connections, or rotate tokens from here.</p>
+                <button type="button" id="addAccountButton">Add account</button>
+              </div>
             </div>
             <div id="accountsList" class="admin-list"></div>
           </div>
@@ -1116,6 +1070,48 @@ function renderAdminPage(): string {
         </div>
       </div>
     </section>
+
+    <div id="accountModal" class="modal-shell hidden" aria-hidden="true">
+      <div class="modal-backdrop" data-close-account-modal="true"></div>
+      <div class="card modal-card stack" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+        <div class="modal-head">
+          <div class="composer-head">
+            <div class="section-label">Accounts</div>
+            <h2 id="accountModalTitle" class="section-title">Connect a Notion workspace</h2>
+            <p id="accountModalCopy" class="section-copy">Add one account per token and workspace pairing. Tokens are encrypted before storage and only decrypted when the backend needs to call Notion.</p>
+          </div>
+          <button type="button" id="accountModalClose" class="secondary" data-close-account-modal="true">Close</button>
+        </div>
+        <div class="subtle-rule"></div>
+        <form id="accountForm" class="stack">
+          <input type="hidden" name="accountId" />
+          <div class="field-grid">
+            <label>
+              Account label
+              <input name="label" placeholder="Personal Notion" required />
+            </label>
+            <label>
+              Workspace name
+              <input name="workspaceName" placeholder="Optional display name" />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              Notion token
+              <input name="notionToken" type="password" placeholder="Paste internal integration token" />
+            </label>
+            <label>
+              Notion version
+              <input name="notionVersion" placeholder="2026-03-11" />
+            </label>
+          </div>
+          <div class="toolbar">
+            <button type="submit" id="accountSubmitButton">Save account</button>
+            <button type="button" id="accountCancel" class="secondary">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
   `;
 
   const script = `
@@ -1125,6 +1121,12 @@ function renderAdminPage(): string {
     const backlogsTab = document.getElementById('backlogsTab');
     const accountsPanel = document.getElementById('accountsPanel');
     const backlogsPanel = document.getElementById('backlogsPanel');
+    const addAccountButton = document.getElementById('addAccountButton');
+    const accountModal = document.getElementById('accountModal');
+    const accountModalTitle = document.getElementById('accountModalTitle');
+    const accountModalCopy = document.getElementById('accountModalCopy');
+    const accountModalClose = document.getElementById('accountModalClose');
+    const accountSubmitButton = document.getElementById('accountSubmitButton');
     const accountForm = document.getElementById('accountForm');
     const backlogForm = document.getElementById('backlogForm');
     const accountsList = document.getElementById('accountsList');
@@ -1132,9 +1134,6 @@ function renderAdminPage(): string {
     const accountCancel = document.getElementById('accountCancel');
     const backlogCancel = document.getElementById('backlogCancel');
     const backlogAccountSelect = document.getElementById('backlogAccountSelect');
-    const overviewAccounts = document.getElementById('overviewAccounts');
-    const overviewBacklogs = document.getElementById('overviewBacklogs');
-    const overviewDefault = document.getElementById('overviewDefault');
 
     let adminState = {
       defaults: null,
@@ -1168,6 +1167,9 @@ function renderAdminPage(): string {
 
     function setActiveTab(tab) {
       const showAccounts = tab === 'accounts';
+      if (!showAccounts) {
+        closeAccountModal(false);
+      }
       accountsTab.classList.toggle('active', showAccounts);
       backlogsTab.classList.toggle('active', !showAccounts);
       accountsPanel.classList.toggle('hidden', !showAccounts);
@@ -1214,6 +1216,9 @@ function renderAdminPage(): string {
       if (adminState.defaults) {
         accountForm.elements.notionVersion.value = adminState.defaults.notionVersion;
       }
+      accountModalTitle.textContent = 'Connect a Notion workspace';
+      accountModalCopy.textContent = 'Add one account per token and workspace pairing. Tokens are encrypted before storage and only decrypted when the backend needs to call Notion.';
+      accountSubmitButton.textContent = 'Save account';
     }
 
     function resetBacklogForm() {
@@ -1241,7 +1246,7 @@ function renderAdminPage(): string {
 
     function renderAccounts() {
       if (!adminState.accounts.length) {
-        accountsList.innerHTML = '<div class="empty">No accounts yet. Add one above.</div>';
+        accountsList.innerHTML = '<div class="empty">No accounts yet. Use the Add account button to connect your first Notion workspace.</div>';
         return;
       }
 
@@ -1306,10 +1311,6 @@ function renderAdminPage(): string {
 
     async function loadState(resetForms = false) {
       adminState = await request('/api/admin/state');
-      overviewAccounts.textContent = String(adminState.accounts.length);
-      overviewBacklogs.textContent = String(adminState.backlogs.length);
-      const defaultBacklog = adminState.backlogs.find((entry) => entry.isDefault);
-      overviewDefault.textContent = defaultBacklog ? defaultBacklog.label : 'None';
       populateAccountSelect();
       renderAccounts();
       renderBacklogs();
@@ -1319,14 +1320,33 @@ function renderAdminPage(): string {
       }
     }
 
+    function openAccountModal() {
+      accountModal.classList.remove('hidden');
+      accountModal.setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeAccountModal(shouldReset = true) {
+      if (shouldReset) {
+        resetAccountForm();
+      }
+      accountModal.classList.add('hidden');
+      accountModal.setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+    }
+
     function fillAccountForm(account) {
       setActiveTab('accounts');
+      resetAccountForm();
       accountForm.elements.accountId.value = account.id;
       accountForm.elements.label.value = account.label;
       accountForm.elements.workspaceName.value = account.workspaceName || '';
       accountForm.elements.notionVersion.value = account.notionVersion || '';
       accountForm.elements.notionToken.value = '';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      accountModalTitle.textContent = 'Edit Notion account';
+      accountModalCopy.textContent = 'Update labels, workspace naming, or rotate the stored token only when you need to change it.';
+      accountSubmitButton.textContent = 'Save changes';
+      openAccountModal();
     }
 
     function fillBacklogForm(backlog) {
@@ -1361,6 +1381,29 @@ function renderAdminPage(): string {
       setActiveTab('backlogs');
     });
 
+    addAccountButton.addEventListener('click', () => {
+      setActiveTab('accounts');
+      resetAccountForm();
+      openAccountModal();
+    });
+
+    accountModalClose.addEventListener('click', () => {
+      closeAccountModal(true);
+    });
+
+    accountModal.addEventListener('click', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.dataset.closeAccountModal === 'true') {
+        closeAccountModal(true);
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !accountModal.classList.contains('hidden')) {
+        closeAccountModal(true);
+      }
+    });
+
     accountForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       const formData = new FormData(accountForm);
@@ -1388,6 +1431,7 @@ function renderAdminPage(): string {
           body: JSON.stringify(payload),
         });
         await loadState(true);
+        closeAccountModal(true);
         setNotice(accountId ? 'Account updated.' : 'Account created.');
       } catch (error) {
         setNotice(error.message, true);
@@ -1438,8 +1482,7 @@ function renderAdminPage(): string {
     });
 
     accountCancel.addEventListener('click', () => {
-      resetAccountForm();
-      setNotice('Account form reset.');
+      closeAccountModal(true);
     });
 
     backlogCancel.addEventListener('click', () => {
