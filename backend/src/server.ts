@@ -128,6 +128,121 @@ function sharedStyles(activePage: "review" | "admin"): string {
     .grid { display: grid; gap: 20px; }
     .grid-review { grid-template-columns: 420px 1fr; align-items: start; }
     .grid-admin { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .admin-shell {
+      display: grid;
+      gap: 18px;
+    }
+    .admin-column {
+      display: grid;
+      gap: 16px;
+      align-content: start;
+    }
+    .admin-intro {
+      display: grid;
+      gap: 16px;
+    }
+    .hero-card {
+      min-height: 100%;
+      justify-content: space-between;
+    }
+    .hero-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .hero-metric {
+      padding: 14px 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background: rgba(9, 14, 27, 0.52);
+    }
+    .hero-metric .value {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+    }
+    .hero-metric .label {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+    }
+    .section-copy {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .section-label {
+      color: var(--accent-2);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.18em;
+      font-weight: 700;
+    }
+    .section-title {
+      margin: 4px 0 0;
+      font-size: 1.5rem;
+      letter-spacing: -0.04em;
+    }
+    .composer {
+      display: grid;
+      gap: 16px;
+      padding: 20px;
+    }
+    .composer-head {
+      display: grid;
+      gap: 8px;
+    }
+    .subtle-rule {
+      height: 1px;
+      background: linear-gradient(90deg, rgba(148, 163, 184, 0.2), rgba(148, 163, 184, 0));
+    }
+    .admin-tabs {
+      display: inline-flex;
+      gap: 10px;
+      margin-bottom: 20px;
+      padding: 8px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: rgba(10, 15, 28, 0.72);
+    }
+    .admin-tab {
+      min-width: 160px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+    }
+    .admin-tab.active {
+      color: var(--text);
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.24);
+    }
+    .admin-panels {
+      display: grid;
+      gap: 20px;
+    }
+    .admin-panel.hidden {
+      display: none;
+    }
+    .list-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: end;
+    }
+    .list-head p {
+      margin: 0;
+    }
+    .inline-toggle {
+      display:flex;
+      gap:12px;
+      align-items:center;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.38);
+    }
     .stat-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -252,6 +367,31 @@ function sharedStyles(activePage: "review" | "admin"): string {
       color: var(--muted);
       font-size: 0.82rem;
     }
+    .entity {
+      padding: 18px;
+      border-radius: 20px;
+      background:
+        linear-gradient(180deg, rgba(20, 28, 48, 0.88), rgba(13, 19, 35, 0.96));
+    }
+    .entity-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .entity-body {
+      display: grid;
+      gap: 10px;
+      color: var(--muted);
+    }
+    .entity-note {
+      line-height: 1.45;
+    }
+    .codeish {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 0.84rem;
+      word-break: break-all;
+    }
     .pill {
       display: inline-flex;
       gap: 6px;
@@ -283,7 +423,7 @@ function sharedStyles(activePage: "review" | "admin"): string {
     details {
       border: 1px solid var(--line);
       border-radius: 16px;
-      padding: 12px 14px;
+      padding: 14px 16px;
       background: rgba(15, 23, 42, 0.4);
     }
     summary {
@@ -301,6 +441,9 @@ function sharedStyles(activePage: "review" | "admin"): string {
       .hero, .grid-review, .grid-admin, .insight-grid {
         grid-template-columns: 1fr;
       }
+      .hero-metrics {
+        grid-template-columns: 1fr;
+      }
       .stat-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
@@ -309,7 +452,7 @@ function sharedStyles(activePage: "review" | "admin"): string {
       .wrap {
         padding: 18px 12px 32px;
       }
-      .topbar, .item-head, .entity-head {
+      .topbar, .item-head, .entity-head, .list-head {
         flex-direction: column;
         align-items: stretch;
       }
@@ -758,168 +901,219 @@ function renderReviewPage(): string {
 function renderAdminPage(): string {
   const body = `
     <section class="hero">
-      <div>
+      <div class="admin-intro">
         <h1 class="title">Admin</h1>
         <p class="subtitle">
           Manage encrypted Notion account connections and linked backlog definitions. Credentials are stored
           in Turso after app-side encryption, while backlog items stay in Notion.
         </p>
+        <div id="adminNotice" class="notice"></div>
       </div>
-      <div class="card panel stack">
+      <div class="card panel stack hero-card">
         <div>
           <div class="kicker">Service mode</div>
           <div style="font-size:1.25rem; margin-top:8px; font-weight:600;">Private admin surface</div>
         </div>
         <div class="muted">Use this page to add accounts, test them, and map Notion data sources into reviewable backlogs.</div>
-        <div id="adminNotice" class="notice"></div>
+        <div class="hero-metrics">
+          <div class="hero-metric">
+            <div id="overviewAccounts" class="value">0</div>
+            <div class="label">Accounts</div>
+          </div>
+          <div class="hero-metric">
+            <div id="overviewBacklogs" class="value">0</div>
+            <div class="label">Backlogs</div>
+          </div>
+          <div class="hero-metric">
+            <div id="overviewDefault" class="value">None</div>
+            <div class="label">Default</div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="grid grid-admin">
-      <div class="card panel stack">
-        <div>
-          <h2>Notion accounts</h2>
-          <p class="muted" style="margin:0;">Add one account per token/workspace pairing. Tokens are encrypted before storage.</p>
+    <section class="admin-tabs" aria-label="Admin sections">
+      <button type="button" id="accountsTab" class="admin-tab active">Accounts</button>
+      <button type="button" id="backlogsTab" class="admin-tab">Backlogs</button>
+    </section>
+
+    <section class="admin-panels">
+      <div id="accountsPanel" class="admin-panel">
+        <div class="admin-column">
+          <div class="card composer">
+            <div class="composer-head">
+              <div class="section-label">Accounts</div>
+              <h2 class="section-title">Connect a Notion workspace</h2>
+              <p class="section-copy">Add one account per token and workspace pairing. Tokens are encrypted before storage and only decrypted when the backend needs to call Notion.</p>
+            </div>
+            <div class="subtle-rule"></div>
+            <form id="accountForm" class="stack">
+            <input type="hidden" name="accountId" />
+            <div class="field-grid">
+              <label>
+                Account label
+                <input name="label" placeholder="Personal Notion" required />
+              </label>
+              <label>
+                Workspace name
+                <input name="workspaceName" placeholder="Optional display name" />
+              </label>
+            </div>
+            <div class="field-grid">
+              <label>
+                Notion token
+                <input name="notionToken" type="password" placeholder="Paste internal integration token" />
+              </label>
+              <label>
+                Notion version
+                <input name="notionVersion" placeholder="2026-03-11" />
+              </label>
+            </div>
+            <div class="toolbar">
+              <button type="submit">Save account</button>
+              <button type="button" id="accountCancel" class="secondary">Reset</button>
+            </div>
+            </form>
+          </div>
+
+          <div class="card panel stack">
+            <div class="list-head">
+              <div>
+                <div class="section-label">Connected</div>
+                <h2 style="margin:4px 0 0;">Notion accounts</h2>
+              </div>
+              <p class="muted">Edit labels, retest connections, or rotate tokens from here.</p>
+            </div>
+            <div id="accountsList" class="admin-list"></div>
+          </div>
         </div>
-        <form id="accountForm" class="stack">
-          <input type="hidden" name="accountId" />
-          <div class="field-grid">
-            <label>
-              Account label
-              <input name="label" placeholder="Personal Notion" required />
-            </label>
-            <label>
-              Workspace name
-              <input name="workspaceName" placeholder="Optional display name" />
-            </label>
-          </div>
-          <div class="field-grid">
-            <label>
-              Notion token
-              <input name="notionToken" type="password" placeholder="Paste internal integration token" />
-            </label>
-            <label>
-              Notion version
-              <input name="notionVersion" placeholder="2026-03-11" />
-            </label>
-          </div>
-          <div class="toolbar">
-            <button type="submit">Save account</button>
-            <button type="button" id="accountCancel" class="secondary">Reset</button>
-          </div>
-        </form>
-        <div id="accountsList" class="admin-list"></div>
       </div>
 
-      <div class="card panel stack">
-        <div>
-          <h2>Linked backlogs</h2>
-          <p class="muted" style="margin:0;">Define each reviewable backlog by key, account, data source id, and mapping labels.</p>
-        </div>
-        <form id="backlogForm" class="stack">
-          <input type="hidden" name="backlogId" />
-          <div class="field-grid">
-            <label>
-              Backlog key
-              <input name="key" placeholder="team_ops" required />
-            </label>
-            <label>
-              Backlog label
-              <input name="label" placeholder="Ops Team" required />
-            </label>
-          </div>
-          <div class="field-grid">
-            <label>
-              Linked account
-              <select name="notionAccountId" id="backlogAccountSelect"></select>
-            </label>
-            <label>
-              Notion data source id
-              <input name="notionDataSourceId" placeholder="Data source id" required />
-            </label>
-          </div>
-          <label style="display:flex; gap:10px; align-items:center;">
-            <input type="checkbox" name="isDefault" />
-            <span>Make this the default backlog</span>
-          </label>
-          <details>
-            <summary>Advanced Notion mapping</summary>
-            <div class="stack" style="margin-top:12px;">
-              <div class="field-grid">
-                <label>
-                  Title property
-                  <input name="propertyTitle" placeholder="Name" />
-                </label>
-                <label>
-                  Description property
-                  <input name="propertyDescription" placeholder="Description" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Additional remarks property
-                  <input name="propertyAdditionalRemarks" placeholder="Additional Remarks" />
-                </label>
-                <label>
-                  Status property
-                  <input name="propertyStatus" placeholder="Status" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Priority property
-                  <input name="propertyPriority" placeholder="Priority" />
-                </label>
-                <div></div>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Todo status label
-                  <input name="statusTodo" placeholder="Todo" />
-                </label>
-                <label>
-                  Doing status label
-                  <input name="statusDoing" placeholder="Doing" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Blocked status label
-                  <input name="statusBlocked" placeholder="Blocked" />
-                </label>
-                <label>
-                  Done status label
-                  <input name="statusDone" placeholder="Done" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Priority 1 label
-                  <input name="priority1" placeholder="1" />
-                </label>
-                <label>
-                  Priority 2 label
-                  <input name="priority2" placeholder="2" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Priority 3 label
-                  <input name="priority3" placeholder="3" />
-                </label>
-                <label>
-                  Priority 4 label
-                  <input name="priority4" placeholder="4" />
-                </label>
-              </div>
+      <div id="backlogsPanel" class="admin-panel hidden">
+        <div class="admin-column">
+          <div class="card composer">
+            <div class="composer-head">
+              <div class="section-label">Backlogs</div>
+              <h2 class="section-title">Register a routed backlog</h2>
+              <p class="section-copy">Define the backlog key, link it to an account, and keep the Notion field mapping close to the source so review mode stays predictable.</p>
             </div>
-          </details>
-          <div class="toolbar">
-            <button type="submit">Save backlog</button>
-            <button type="button" id="backlogCancel" class="secondary">Reset</button>
+            <div class="subtle-rule"></div>
+            <form id="backlogForm" class="stack">
+            <input type="hidden" name="backlogId" />
+            <div class="field-grid">
+              <label>
+                Backlog key
+                <input name="key" placeholder="team_ops" required />
+              </label>
+              <label>
+                Backlog label
+                <input name="label" placeholder="Ops Team" required />
+              </label>
+            </div>
+            <div class="field-grid">
+              <label>
+                Linked account
+                <select name="notionAccountId" id="backlogAccountSelect"></select>
+              </label>
+              <label>
+                Notion data source id
+                <input name="notionDataSourceId" placeholder="Data source id" required />
+              </label>
+            </div>
+            <label class="inline-toggle">
+              <input type="checkbox" name="isDefault" />
+              <span>Make this the default backlog</span>
+            </label>
+            <details>
+              <summary>Advanced Notion mapping</summary>
+              <div class="stack" style="margin-top:12px;">
+                <div class="field-grid">
+                  <label>
+                    Title property
+                    <input name="propertyTitle" placeholder="Name" />
+                  </label>
+                  <label>
+                    Description property
+                    <input name="propertyDescription" placeholder="Description" />
+                  </label>
+                </div>
+                <div class="field-grid">
+                  <label>
+                    Additional remarks property
+                    <input name="propertyAdditionalRemarks" placeholder="Additional Remarks" />
+                  </label>
+                  <label>
+                    Status property
+                    <input name="propertyStatus" placeholder="Status" />
+                  </label>
+                </div>
+                <div class="field-grid">
+                  <label>
+                    Priority property
+                    <input name="propertyPriority" placeholder="Priority" />
+                  </label>
+                  <div></div>
+                </div>
+                <div class="field-grid">
+                  <label>
+                    Todo status label
+                    <input name="statusTodo" placeholder="Todo" />
+                  </label>
+                  <label>
+                    Doing status label
+                    <input name="statusDoing" placeholder="Doing" />
+                  </label>
+                </div>
+                <div class="field-grid">
+                  <label>
+                    Blocked status label
+                    <input name="statusBlocked" placeholder="Blocked" />
+                  </label>
+                  <label>
+                    Done status label
+                    <input name="statusDone" placeholder="Done" />
+                  </label>
+                </div>
+                <div class="field-grid">
+                  <label>
+                    Priority 1 label
+                    <input name="priority1" placeholder="1" />
+                  </label>
+                  <label>
+                    Priority 2 label
+                    <input name="priority2" placeholder="2" />
+                  </label>
+                </div>
+                <div class="field-grid">
+                  <label>
+                    Priority 3 label
+                    <input name="priority3" placeholder="3" />
+                  </label>
+                  <label>
+                    Priority 4 label
+                    <input name="priority4" placeholder="4" />
+                  </label>
+                </div>
+              </div>
+            </details>
+            <div class="toolbar">
+              <button type="submit">Save backlog</button>
+              <button type="button" id="backlogCancel" class="secondary">Reset</button>
+            </div>
+            </form>
           </div>
-        </form>
-        <div id="backlogsList" class="admin-list"></div>
+
+          <div class="card panel stack">
+            <div class="list-head">
+              <div>
+                <div class="section-label">Active</div>
+                <h2 style="margin:4px 0 0;">Linked backlogs</h2>
+              </div>
+              <p class="muted">Default backlog, validation state, and source mapping live here.</p>
+            </div>
+            <div id="backlogsList" class="admin-list"></div>
+          </div>
+        </div>
       </div>
     </section>
   `;
@@ -927,6 +1121,10 @@ function renderAdminPage(): string {
   const script = `
     const APP_BASE_PATH = ${JSON.stringify(env.appBasePath)};
     const adminNotice = document.getElementById('adminNotice');
+    const accountsTab = document.getElementById('accountsTab');
+    const backlogsTab = document.getElementById('backlogsTab');
+    const accountsPanel = document.getElementById('accountsPanel');
+    const backlogsPanel = document.getElementById('backlogsPanel');
     const accountForm = document.getElementById('accountForm');
     const backlogForm = document.getElementById('backlogForm');
     const accountsList = document.getElementById('accountsList');
@@ -934,6 +1132,9 @@ function renderAdminPage(): string {
     const accountCancel = document.getElementById('accountCancel');
     const backlogCancel = document.getElementById('backlogCancel');
     const backlogAccountSelect = document.getElementById('backlogAccountSelect');
+    const overviewAccounts = document.getElementById('overviewAccounts');
+    const overviewBacklogs = document.getElementById('overviewBacklogs');
+    const overviewDefault = document.getElementById('overviewDefault');
 
     let adminState = {
       defaults: null,
@@ -963,6 +1164,14 @@ function renderAdminPage(): string {
     function setNotice(message, isError = false) {
       adminNotice.textContent = message;
       adminNotice.style.color = isError ? '#fca5a5' : 'var(--muted)';
+    }
+
+    function setActiveTab(tab) {
+      const showAccounts = tab === 'accounts';
+      accountsTab.classList.toggle('active', showAccounts);
+      backlogsTab.classList.toggle('active', !showAccounts);
+      accountsPanel.classList.toggle('hidden', !showAccounts);
+      backlogsPanel.classList.toggle('hidden', showAccounts);
     }
 
     function appPath(path) {
@@ -1047,14 +1256,16 @@ function renderAdminPage(): string {
                 <span class="pill neutral">\${escapeHtml(account.backlogCount)} linked backlog\${account.backlogCount === 1 ? '' : 's'}</span>
               </div>
             </div>
-            <div class="toolbar">
+            <div class="entity-actions">
               <button type="button" class="secondary" data-action="edit-account">Edit</button>
               <button type="button" class="warning" data-action="test-account">Test</button>
               <button type="button" class="danger" data-action="delete-account">Delete</button>
             </div>
           </div>
-          <div class="muted">Workspace: \${escapeHtml(account.workspaceName || 'Not set')}</div>
-          <div class="muted">Last validation: \${escapeHtml(account.lastValidatedAt || 'Never')} \${account.lastValidationMessage ? '· ' + escapeHtml(account.lastValidationMessage) : ''}</div>
+          <div class="entity-body">
+            <div class="entity-note">Workspace: <strong>\${escapeHtml(account.workspaceName || 'Not set')}</strong></div>
+            <div class="entity-note">Last validation: \${escapeHtml(account.lastValidatedAt || 'Never')} \${account.lastValidationMessage ? '· ' + escapeHtml(account.lastValidationMessage) : ''}</div>
+          </div>
         </article>
       \`).join('');
     }
@@ -1077,21 +1288,28 @@ function renderAdminPage(): string {
                 \${validationPill(backlog.lastValidationOk, 'Not tested yet')}
               </div>
             </div>
-            <div class="toolbar">
+            <div class="entity-actions">
               <button type="button" class="secondary" data-action="edit-backlog">Edit</button>
               <button type="button" class="warning" data-action="test-backlog">Test</button>
               \${backlog.isDefault ? '' : '<button type="button" class="secondary" data-action="default-backlog">Set default</button>'}
               <button type="button" class="danger" data-action="delete-backlog">Delete</button>
             </div>
           </div>
-          <div class="muted">Data source id: \${escapeHtml(backlog.notionDataSourceId)}</div>
-          <div class="muted">Last validation: \${escapeHtml(backlog.lastValidatedAt || 'Never')} \${backlog.lastValidationMessage ? '· ' + escapeHtml(backlog.lastValidationMessage) : ''}</div>
+          <div class="entity-body">
+            <div class="entity-note">Data source id</div>
+            <div class="codeish">\${escapeHtml(backlog.notionDataSourceId)}</div>
+            <div class="entity-note">Last validation: \${escapeHtml(backlog.lastValidatedAt || 'Never')} \${backlog.lastValidationMessage ? '· ' + escapeHtml(backlog.lastValidationMessage) : ''}</div>
+          </div>
         </article>
       \`).join('');
     }
 
     async function loadState(resetForms = false) {
       adminState = await request('/api/admin/state');
+      overviewAccounts.textContent = String(adminState.accounts.length);
+      overviewBacklogs.textContent = String(adminState.backlogs.length);
+      const defaultBacklog = adminState.backlogs.find((entry) => entry.isDefault);
+      overviewDefault.textContent = defaultBacklog ? defaultBacklog.label : 'None';
       populateAccountSelect();
       renderAccounts();
       renderBacklogs();
@@ -1102,6 +1320,7 @@ function renderAdminPage(): string {
     }
 
     function fillAccountForm(account) {
+      setActiveTab('accounts');
       accountForm.elements.accountId.value = account.id;
       accountForm.elements.label.value = account.label;
       accountForm.elements.workspaceName.value = account.workspaceName || '';
@@ -1111,6 +1330,7 @@ function renderAdminPage(): string {
     }
 
     function fillBacklogForm(backlog) {
+      setActiveTab('backlogs');
       backlogForm.elements.backlogId.value = backlog.id;
       backlogForm.elements.key.value = backlog.key;
       backlogForm.elements.label.value = backlog.label;
@@ -1132,6 +1352,14 @@ function renderAdminPage(): string {
       backlogForm.elements.priority4.value = backlog.notionPriorityNames['4'];
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+
+    accountsTab.addEventListener('click', () => {
+      setActiveTab('accounts');
+    });
+
+    backlogsTab.addEventListener('click', () => {
+      setActiveTab('backlogs');
+    });
 
     accountForm.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -1314,6 +1542,8 @@ function renderAdminPage(): string {
         }
       }
     });
+
+    setActiveTab('accounts');
 
     loadState(true).catch((error) => {
       setNotice(error.message, true);
