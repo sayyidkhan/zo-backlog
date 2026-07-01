@@ -61,6 +61,10 @@ Required app env:
 - `TURSO_AUTH_TOKEN`
 - `APP_ENCRYPTION_KEY`
 
+Optional gateway env:
+
+- `APP_BASE_PATH`
+
 Recommended default mapping env:
 
 - `NOTION_VERSION`
@@ -69,6 +73,8 @@ Recommended default mapping env:
 - `NOTION_PRIORITY_*`
 
 These defaults are used when you create a new linked backlog from the admin UI. You can still override them per backlog inside the admin form.
+
+If you later move `zo-backlog` behind a private reverse-proxy gateway, set `APP_BASE_PATH=/backlog` so the UI, navigation, and API routes stay prefix-aware.
 
 ## Migration path
 

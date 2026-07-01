@@ -12,6 +12,13 @@ await registry.init();
 const app = new Hono();
 const storeCache = new Map<string, NotionBacklogStore>();
 
+function appPath(path: string): string {
+  if (!env.appBasePath) {
+    return path;
+  }
+  return path === "/" ? env.appBasePath : `${env.appBasePath}${path}`;
+}
+
 function sharedStyles(activePage: "review" | "admin"): string {
   return `
     :root {
@@ -330,8 +337,8 @@ function renderFrame(activePage: "review" | "admin", body: string, script: strin
           <span>zo-backlog</span>
         </div>
         <nav class="nav">
-          <a href="/" class="${activePage === "review" ? "active" : ""}">Review</a>
-          <a href="/admin" class="${activePage === "admin" ? "active" : ""}">Admin</a>
+          <a href="${appPath("/")}" class="${activePage === "review" ? "active" : ""}">Review</a>
+          <a href="${appPath("/admin")}" class="${activePage === "admin" ? "active" : ""}">Admin</a>
         </nav>
       </div>
       ${body}
@@ -426,6 +433,7 @@ function renderReviewPage(): string {
   `;
 
   const script = `
+    const APP_BASE_PATH = ${JSON.stringify(env.appBasePath)};
     const statsEl = document.getElementById('stats');
     const insightsEl = document.getElementById('insights');
     const itemsEl = document.getElementById('items');
@@ -470,8 +478,13 @@ function renderReviewPage(): string {
       notice.style.color = isError ? '#fca5a5' : 'var(--muted)';
     }
 
+    function appPath(path) {
+      if (!APP_BASE_PATH) return path;
+      return path === '/' ? APP_BASE_PATH : APP_BASE_PATH + path;
+    }
+
     async function request(path, options) {
-      const response = await fetch(path, {
+      const response = await fetch(appPath(path), {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -912,6 +925,7 @@ function renderAdminPage(): string {
   `;
 
   const script = `
+    const APP_BASE_PATH = ${JSON.stringify(env.appBasePath)};
     const adminNotice = document.getElementById('adminNotice');
     const accountForm = document.getElementById('accountForm');
     const backlogForm = document.getElementById('backlogForm');
@@ -951,8 +965,13 @@ function renderAdminPage(): string {
       adminNotice.style.color = isError ? '#fca5a5' : 'var(--muted)';
     }
 
+    function appPath(path) {
+      if (!APP_BASE_PATH) return path;
+      return path === '/' ? APP_BASE_PATH : APP_BASE_PATH + path;
+    }
+
     async function request(path, options) {
-      const response = await fetch(path, {
+      const response = await fetch(appPath(path), {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -1336,7 +1355,7 @@ function jsonError(c: Context, error: unknown) {
   return c.json({ error: "internal error" }, 500);
 }
 
-app.get("/health", async (c) => {
+app.get(appPath("/health"), async (c) => {
   const overview = await registry.getBacklogOverview();
   return c.json({
     ok: true,
@@ -1346,9 +1365,9 @@ app.get("/health", async (c) => {
   });
 });
 
-app.get("/api/backlogs", async (c) => c.json(await registry.getBacklogOverview()));
+app.get(appPath("/api/backlogs"), async (c) => c.json(await registry.getBacklogOverview()));
 
-app.get("/api/items", async (c) => {
+app.get(appPath("/api/items"), async (c) => {
   const selection = await resolveBacklogSelection(c.req.query("backlog"));
   if ("error" in selection) {
     return c.json({ error: selection.error }, selection.status as 400 | 503);
@@ -1363,7 +1382,7 @@ app.get("/api/items", async (c) => {
   return c.json({ backlog: selection.backlog, items });
 });
 
-app.get("/api/summary", async (c) => {
+app.get(appPath("/api/summary"), async (c) => {
   const selection = await resolveBacklogSelection(c.req.query("backlog"));
   if ("error" in selection) {
     return c.json({ error: selection.error }, selection.status as 400 | 503);
@@ -1377,7 +1396,7 @@ app.get("/api/summary", async (c) => {
   });
 });
 
-app.post("/api/items", async (c) => {
+app.post(appPath("/api/items"), async (c) => {
   const body = (await c.req.json().catch(() => null)) as
     | {
         backlog?: unknown;
@@ -1414,13 +1433,13 @@ app.post("/api/items", async (c) => {
   return c.json({ backlog: selection.backlog, ...result }, 201);
 });
 
-app.get("/api/items/:id", async (c) => {
+app.get(appPath("/api/items/:id"), async (c) => {
   const selection = await resolveBacklogSelection(c.req.query("backlog"));
   if ("error" in selection) {
     return c.json({ error: selection.error }, selection.status as 400 | 503);
   }
 
-  const item = await selection.store.getItemById(c.req.param("id"));
+  const item = await selection.store.getItemById(c.req.param("id")!);
   if (!item) {
     return c.json({ error: "not found" }, 404);
   }
@@ -1428,7 +1447,7 @@ app.get("/api/items/:id", async (c) => {
   return c.json({ backlog: selection.backlog, item });
 });
 
-app.patch("/api/items/:id", async (c) => {
+app.patch(appPath("/api/items/:id"), async (c) => {
   const body = (await c.req.json().catch(() => null)) as
     | {
         backlog?: unknown;
@@ -1445,7 +1464,7 @@ app.patch("/api/items/:id", async (c) => {
     return c.json({ error: selection.error }, selection.status as 400 | 503);
   }
 
-  const result = await selection.store.updateItem(c.req.param("id"), body ?? {});
+  const result = await selection.store.updateItem(c.req.param("id")!, body ?? {});
   if ("error" in result) {
     return c.json({ error: result.error }, result.statusCode);
   }
@@ -1453,13 +1472,13 @@ app.patch("/api/items/:id", async (c) => {
   return c.json({ backlog: selection.backlog, ...result });
 });
 
-app.delete("/api/items/:id", async (c) => {
+app.delete(appPath("/api/items/:id"), async (c) => {
   const selection = await resolveBacklogSelection(c.req.query("backlog"));
   if ("error" in selection) {
     return c.json({ error: selection.error }, selection.status as 400 | 503);
   }
 
-  const result = await selection.store.deleteItem(c.req.param("id"));
+  const result = await selection.store.deleteItem(c.req.param("id")!);
   if ("error" in result) {
     return c.json({ error: result.error }, result.statusCode);
   }
@@ -1467,7 +1486,7 @@ app.delete("/api/items/:id", async (c) => {
   return c.json({ backlog: selection.backlog, ...result });
 });
 
-app.get("/api/tool", async (c) => {
+app.get(appPath("/api/tool"), async (c) => {
   const overview = await registry.getBacklogOverview();
   return c.json({
     name: "zo-backlog",
@@ -1482,7 +1501,7 @@ app.get("/api/tool", async (c) => {
   });
 });
 
-app.post("/api/tool", async (c) => {
+app.post(appPath("/api/tool"), async (c) => {
   const body = (await c.req.json().catch(() => null)) as
     | {
         action?: unknown;
@@ -1596,9 +1615,9 @@ app.post("/api/tool", async (c) => {
   );
 });
 
-app.get("/api/admin/state", async (c) => c.json(await registry.getAdminState()));
+app.get(appPath("/api/admin/state"), async (c) => c.json(await registry.getAdminState()));
 
-app.post("/api/admin/accounts", async (c) => {
+app.post(appPath("/api/admin/accounts"), async (c) => {
   try {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     return c.json(await registry.createAccount(body ?? {}), 201);
@@ -1607,33 +1626,33 @@ app.post("/api/admin/accounts", async (c) => {
   }
 });
 
-app.patch("/api/admin/accounts/:id", async (c) => {
+app.patch(appPath("/api/admin/accounts/:id"), async (c) => {
   try {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    return c.json(await registry.updateAccount(c.req.param("id"), body ?? {}));
+    return c.json(await registry.updateAccount(c.req.param("id")!, body ?? {}));
   } catch (error) {
     return jsonError(c, error);
   }
 });
 
-app.delete("/api/admin/accounts/:id", async (c) => {
+app.delete(appPath("/api/admin/accounts/:id"), async (c) => {
   try {
-    await registry.deleteAccount(c.req.param("id"));
+    await registry.deleteAccount(c.req.param("id")!);
     return c.json({ ok: true });
   } catch (error) {
     return jsonError(c, error);
   }
 });
 
-app.post("/api/admin/accounts/:id/test", async (c) => {
+app.post(appPath("/api/admin/accounts/:id/test"), async (c) => {
   try {
-    return c.json(await registry.testAccount(c.req.param("id")));
+    return c.json(await registry.testAccount(c.req.param("id")!));
   } catch (error) {
     return jsonError(c, error);
   }
 });
 
-app.post("/api/admin/backlogs", async (c) => {
+app.post(appPath("/api/admin/backlogs"), async (c) => {
   try {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     return c.json(await registry.createBacklog(body ?? {}), 201);
@@ -1642,42 +1661,42 @@ app.post("/api/admin/backlogs", async (c) => {
   }
 });
 
-app.patch("/api/admin/backlogs/:id", async (c) => {
+app.patch(appPath("/api/admin/backlogs/:id"), async (c) => {
   try {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    return c.json(await registry.updateBacklog(c.req.param("id"), body ?? {}));
+    return c.json(await registry.updateBacklog(c.req.param("id")!, body ?? {}));
   } catch (error) {
     return jsonError(c, error);
   }
 });
 
-app.delete("/api/admin/backlogs/:id", async (c) => {
+app.delete(appPath("/api/admin/backlogs/:id"), async (c) => {
   try {
-    await registry.deleteBacklog(c.req.param("id"));
+    await registry.deleteBacklog(c.req.param("id")!);
     return c.json({ ok: true });
   } catch (error) {
     return jsonError(c, error);
   }
 });
 
-app.post("/api/admin/backlogs/:id/default", async (c) => {
+app.post(appPath("/api/admin/backlogs/:id/default"), async (c) => {
   try {
-    return c.json(await registry.setDefaultBacklog(c.req.param("id")));
+    return c.json(await registry.setDefaultBacklog(c.req.param("id")!));
   } catch (error) {
     return jsonError(c, error);
   }
 });
 
-app.post("/api/admin/backlogs/:id/test", async (c) => {
+app.post(appPath("/api/admin/backlogs/:id/test"), async (c) => {
   try {
-    return c.json(await registry.testBacklog(c.req.param("id")));
+    return c.json(await registry.testBacklog(c.req.param("id")!));
   } catch (error) {
     return jsonError(c, error);
   }
 });
 
-app.get("/", (c) => c.html(renderReviewPage()));
-app.get("/admin", (c) => c.html(renderAdminPage()));
+app.get(appPath("/"), (c) => c.html(renderReviewPage()));
+app.get(appPath("/admin"), (c) => c.html(renderAdminPage()));
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
 

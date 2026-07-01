@@ -40,6 +40,7 @@ export type BacklogConfig = {
 
 export type AppEnv = {
   port: number;
+  appBasePath: string;
   tursoDatabaseUrl: string;
   tursoAuthToken: string;
   appEncryptionKey: string;
@@ -115,6 +116,23 @@ function parsePort(): number {
     throw new Error(`Invalid PORT value: ${portValue}`);
   }
   return port;
+}
+
+function normalizeBasePath(value: string | undefined): string {
+  const raw = value?.trim();
+  if (!raw || raw === "/") {
+    return "";
+  }
+
+  const withLeadingSlash = raw.startsWith("/") ? raw : `/${raw}`;
+  const withoutTrailingSlash = withLeadingSlash.replace(/\/+$/, "");
+  if (!/^\/[A-Za-z0-9/_-]+$/.test(withoutTrailingSlash)) {
+    throw new Error(
+      `Invalid APP_BASE_PATH value: ${value}. Use a slash-prefixed path like /backlog or leave it empty.`
+    );
+  }
+
+  return withoutTrailingSlash;
 }
 
 function loadNotionDefaults(): NotionDefaults {
@@ -223,6 +241,7 @@ export function loadEnv(): AppEnv {
 
   return {
     port: parsePort(),
+    appBasePath: normalizeBasePath(read("APP_BASE_PATH")),
     tursoDatabaseUrl: required("TURSO_DATABASE_URL"),
     tursoAuthToken: required("TURSO_AUTH_TOKEN"),
     appEncryptionKey: required("APP_ENCRYPTION_KEY"),
