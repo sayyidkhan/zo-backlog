@@ -2,7 +2,7 @@
 
 Private Zo backlog service with:
 
-- a review dashboard at `/`
+- an intro landing page at `/`
 - an admin UI at `/admin`
 - Turso-backed registry for encrypted Notion account credentials and linked backlog definitions
 - Notion as the source of truth for backlog items
@@ -21,14 +21,33 @@ Instead:
   - validation status for accounts/backlogs
 - Notion stores:
   - the actual backlog items
+- `zo-backlog` talks to Notion:
+  - directly via the Notion HTTP API
+  - not via MCP
 - app env stores only:
   - Turso connection
   - one app encryption key
   - default mapping values used when you create new linked backlogs
 
+## Integration model
+
+`zo-backlog` uses the Notion API as its backend integration layer.
+
+That means:
+
+- `zo-backlog` -> Notion: API calls using the stored Notion integration token
+- Zo / agents -> `zo-backlog`: `zo-backlog` API routes such as `/api/admin/*`, `/api/backlogs`, and `/api/tool`
+- MCP: optional later as an agent-facing wrapper, but not part of the current Notion integration path
+
+The intended architecture is:
+
+- Notion API is the real data-plane integration
+- `zo-backlog` is the service layer that owns credential storage, mapping, validation, and routing
+- Zo prompts or future agent tools sit on top of `zo-backlog`, not directly on top of Notion MCP
+
 ## Routes
 
-- `GET /` review dashboard
+- `GET /` intro landing page
 - `GET /admin` admin UI for accounts and linked backlogs
 - `GET /health`
 - `GET /api/backlogs`
@@ -90,7 +109,8 @@ After that, the intended operating model is:
 
 - manage accounts in `/admin`
 - manage linked backlog definitions in `/admin`
-- use `/` for daily review and backlog edits
+- use `/` as the intro/control-surface landing page
+- keep day-to-day backlog item work in Notion
 
 ## Run
 

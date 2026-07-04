@@ -11,6 +11,7 @@ await registry.init();
 
 const app = new Hono();
 const storeCache = new Map<string, NotionBacklogStore>();
+const zoLogoFile = Bun.file(new URL("../assets/zo-logo.png", import.meta.url));
 
 function appPath(path: string): string {
   if (!env.appBasePath) {
@@ -60,17 +61,29 @@ function sharedStyles(activePage: "intro" | "admin"): string {
     }
     .brand {
       display: inline-flex;
-      gap: 10px;
+      gap: 12px;
       align-items: center;
       font-weight: 700;
       letter-spacing: -0.03em;
     }
-    .brand-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      box-shadow: 0 0 24px rgba(45, 212, 191, 0.5);
+    .brand-mark-shell {
+      width: 34px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background:
+        radial-gradient(circle at top, rgba(56, 189, 248, 0.18), transparent 58%),
+        rgba(10, 15, 28, 0.88);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+      filter: invert(1) brightness(1.08);
     }
     .nav {
       display: inline-flex;
@@ -114,11 +127,26 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       align-items: end;
       margin-bottom: 24px;
     }
+    .hero.compact {
+      grid-template-columns: 1fr;
+      align-items: start;
+      gap: 14px;
+    }
+    .hero.hero-intro {
+      grid-template-columns: minmax(0, 1.05fr) minmax(300px, 0.95fr);
+      align-items: stretch;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
     .title {
       margin: 0;
       font-size: clamp(2.2rem, 5vw, 4.6rem);
       line-height: 0.93;
       letter-spacing: -0.06em;
+    }
+    .title.compact {
+      font-size: clamp(1.9rem, 4vw, 3rem);
+      line-height: 1;
     }
     .subtitle {
       margin: 12px 0 0;
@@ -168,10 +196,469 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       letter-spacing: 0.18em;
       font-weight: 700;
     }
+    .section-label-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .micro-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(10, 15, 28, 0.66);
+      color: #cbd5e1;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
     .section-title {
       margin: 4px 0 0;
       font-size: 1.5rem;
       letter-spacing: -0.04em;
+    }
+    .intro-copy {
+      padding: clamp(26px, 4vw, 42px);
+      display: grid;
+      gap: 22px;
+      min-height: 100%;
+      align-content: center;
+    }
+    .hero-lead {
+      display: grid;
+      gap: 16px;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .hero-facts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .fact {
+      padding: 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background: rgba(8, 14, 27, 0.42);
+      display: grid;
+      gap: 8px;
+    }
+    .fact strong {
+      font-size: 0.98rem;
+      letter-spacing: -0.02em;
+    }
+    .fact span {
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.92rem;
+    }
+    .hero-visual {
+      padding: clamp(22px, 3vw, 34px);
+      display: grid;
+      gap: 20px;
+      position: relative;
+      overflow: hidden;
+      align-content: center;
+    }
+    .hero-visual::before {
+      content: "";
+      position: absolute;
+      inset: auto -12% 42% auto;
+      width: 220px;
+      height: 220px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(20, 184, 166, 0.18), transparent 70%);
+      pointer-events: none;
+    }
+    .logo-stage {
+      position: relative;
+      min-height: 360px;
+      border-radius: 24px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background:
+        radial-gradient(circle at 30% 30%, rgba(56, 189, 248, 0.16), transparent 28%),
+        radial-gradient(circle at 70% 70%, rgba(20, 184, 166, 0.16), transparent 32%),
+        linear-gradient(180deg, rgba(7, 13, 24, 0.96), rgba(9, 16, 29, 0.82));
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+    .logo-stage::before,
+    .logo-stage::after {
+      content: "";
+      position: absolute;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .logo-stage::before {
+      width: 72%;
+      height: 72%;
+    }
+    .logo-stage::after {
+      width: 90%;
+      height: 90%;
+      border-style: dashed;
+      opacity: 0.36;
+    }
+    .logo-stage img {
+      width: min(58%, 240px);
+      height: auto;
+      object-fit: contain;
+      filter: invert(1) brightness(1.1);
+      position: relative;
+      z-index: 1;
+    }
+    .flow-strip {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .flow-node {
+      display: inline-flex;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(10, 15, 28, 0.76);
+      font-weight: 600;
+    }
+    .flow-node.active {
+      background: linear-gradient(135deg, rgba(20, 184, 166, 0.22), rgba(56, 189, 248, 0.2));
+      border-color: rgba(56, 189, 248, 0.26);
+    }
+    .flow-arrow {
+      color: var(--muted);
+      font-size: 1.1rem;
+    }
+    .intro-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 0;
+    }
+    .feature-card {
+      padding: 24px;
+      display: grid;
+      gap: 12px;
+      min-height: 100%;
+    }
+    .feature-copy {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .split-card {
+      padding: 22px;
+      display: grid;
+      gap: 16px;
+      min-height: 100%;
+    }
+    .split-list {
+      display: grid;
+      gap: 12px;
+    }
+    .split-row {
+      display: grid;
+      gap: 4px;
+      padding: 14px 0;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .split-row:first-child {
+      border-top: none;
+      padding-top: 0;
+    }
+    .split-row strong {
+      letter-spacing: -0.02em;
+    }
+    .split-row span {
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .signal-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin: 0 0 18px;
+    }
+    .signal-pill {
+      padding: 16px 18px;
+      border-radius: 18px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background:
+        linear-gradient(180deg, rgba(16, 24, 43, 0.9), rgba(8, 14, 27, 0.84));
+      box-shadow: var(--shadow);
+      display: grid;
+      gap: 8px;
+    }
+    .signal-pill strong {
+      font-size: 0.98rem;
+      letter-spacing: -0.02em;
+    }
+    .signal-pill span {
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.92rem;
+    }
+    .story-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .story-card {
+      padding: 24px;
+      display: grid;
+      gap: 18px;
+      min-height: 100%;
+    }
+    .story-card.emphasis {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at top right, rgba(56, 189, 248, 0.12), transparent 26%),
+        linear-gradient(180deg, rgba(16, 24, 43, 0.94), rgba(10, 15, 28, 0.96));
+    }
+    .story-card.emphasis::after {
+      content: "";
+      position: absolute;
+      inset: auto -80px -80px auto;
+      width: 220px;
+      height: 220px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(20, 184, 166, 0.18), transparent 70%);
+      pointer-events: none;
+    }
+    .story-kicker {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .story-title {
+      margin: 0;
+      font-size: clamp(1.8rem, 3vw, 2.8rem);
+      line-height: 0.96;
+      letter-spacing: -0.05em;
+      max-width: 12ch;
+    }
+    .story-text {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.65;
+      max-width: 62ch;
+    }
+    .story-note {
+      display: grid;
+      gap: 12px;
+      padding: 16px 18px;
+      border-radius: 18px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background: rgba(7, 13, 24, 0.48);
+      position: relative;
+      z-index: 1;
+    }
+    .story-note strong {
+      font-size: 0.98rem;
+      letter-spacing: -0.02em;
+    }
+    .story-note span {
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .workflow-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .workflow-card {
+      padding: 22px;
+      display: grid;
+      gap: 14px;
+      min-height: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+    .workflow-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, rgba(20, 184, 166, 0.95), rgba(56, 189, 248, 0.95));
+      opacity: 0.9;
+    }
+    .workflow-index {
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent-2);
+    }
+    .workflow-title {
+      margin: 0;
+      font-size: 1.2rem;
+      letter-spacing: -0.03em;
+    }
+    .workflow-text {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .console-card {
+      position: relative;
+      min-height: 100%;
+      padding: 24px;
+      display: grid;
+      gap: 18px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at top left, rgba(56, 189, 248, 0.18), transparent 24%),
+        linear-gradient(180deg, rgba(12, 18, 33, 0.96), rgba(8, 13, 24, 0.96));
+    }
+    .console-card::after {
+      content: "";
+      position: absolute;
+      inset: 28px 28px auto auto;
+      width: 120px;
+      height: 120px;
+      border-radius: 28px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(255, 255, 255, 0.02);
+      transform: rotate(12deg);
+    }
+    .console-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: start;
+      position: relative;
+      z-index: 1;
+    }
+    .console-headline {
+      display: grid;
+      gap: 6px;
+    }
+    .console-title {
+      margin: 0;
+      font-size: 1.35rem;
+      letter-spacing: -0.04em;
+    }
+    .console-copy {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.5;
+      max-width: 34ch;
+    }
+    .console-logo-shell {
+      width: 74px;
+      height: 74px;
+      border-radius: 22px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background:
+        radial-gradient(circle at top, rgba(56, 189, 248, 0.16), transparent 56%),
+        rgba(8, 14, 27, 0.92);
+      display: grid;
+      place-items: center;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      position: relative;
+      z-index: 1;
+    }
+    .console-logo-shell img {
+      width: 42px;
+      height: 42px;
+      object-fit: contain;
+      filter: invert(1) brightness(1.08);
+    }
+    .console-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      position: relative;
+      z-index: 1;
+    }
+    .console-node {
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background: rgba(7, 13, 24, 0.62);
+      display: grid;
+      gap: 8px;
+    }
+    .console-node strong {
+      font-size: 0.98rem;
+      letter-spacing: -0.02em;
+    }
+    .console-node span {
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.91rem;
+    }
+    .console-rail {
+      display: grid;
+      gap: 10px;
+      position: relative;
+      z-index: 1;
+    }
+    .console-rail-item {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 12px;
+      align-items: center;
+      padding: 14px 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .console-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 18px rgba(20, 184, 166, 0.38);
+    }
+    .console-rail-item strong {
+      display: block;
+      font-size: 0.94rem;
+      letter-spacing: -0.02em;
+    }
+    .console-rail-item span {
+      display: block;
+      color: var(--muted);
+      margin-top: 4px;
+      line-height: 1.45;
+      font-size: 0.9rem;
+    }
+    .closing-banner {
+      margin-top: 18px;
+      padding: 28px;
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      align-items: end;
+      background:
+        radial-gradient(circle at right top, rgba(20, 184, 166, 0.18), transparent 28%),
+        linear-gradient(180deg, rgba(18, 27, 47, 0.94), rgba(10, 15, 28, 0.98));
+    }
+    .closing-copy {
+      display: grid;
+      gap: 10px;
+      max-width: 58ch;
+    }
+    .closing-copy h2 {
+      margin: 0;
+      font-size: clamp(1.7rem, 3vw, 2.5rem);
+      line-height: 0.98;
+      letter-spacing: -0.05em;
+    }
+    .closing-copy p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.6;
     }
     .composer {
       display: grid;
@@ -260,6 +747,16 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       flex-wrap: wrap;
       justify-content: flex-end;
     }
+    .list-toolbar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .search-input {
+      min-width: 240px;
+    }
     .inline-toggle {
       display:flex;
       gap:12px;
@@ -268,49 +765,6 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       border: 1px solid var(--line);
       border-radius: 14px;
       background: rgba(15, 23, 42, 0.38);
-    }
-    .stat-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-      margin-bottom: 18px;
-    }
-    .stat {
-      min-height: 94px;
-      padding: 16px;
-    }
-    .stat .label {
-      color: var(--muted);
-      font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 0.16em;
-    }
-    .stat .value {
-      margin-top: 10px;
-      font-size: 2rem;
-      font-weight: 700;
-    }
-    .insight-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-      margin-bottom: 18px;
-    }
-    .insight {
-      padding: 16px;
-      display: grid;
-      gap: 8px;
-    }
-    .insight h2 {
-      margin: 0;
-      font-size: 1rem;
-      letter-spacing: -0.02em;
-    }
-    .insight ul {
-      margin: 0;
-      padding-left: 18px;
-      display: grid;
-      gap: 8px;
     }
     .toolbar {
       display: flex;
@@ -340,12 +794,65 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       height: 18px;
       padding: 0;
     }
+    .secret-field {
+      display: grid;
+      gap: 6px;
+    }
+    .secret-input-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .secret-input-row input {
+      min-width: 0;
+    }
+    button.secret-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-width: 92px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .secret-toggle svg {
+      width: 18px;
+      height: 18px;
+      flex: none;
+    }
+    .help-text {
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.35;
+    }
+    .detected-field {
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(15, 23, 42, 0.42);
+      color: var(--muted);
+      min-height: 47px;
+      display: flex;
+      align-items: center;
+    }
     textarea { min-height: 112px; resize: vertical; }
     button {
       cursor: pointer;
       font-weight: 600;
       background: linear-gradient(135deg, var(--accent), #0f766e);
       border: none;
+      transition: opacity 140ms ease, transform 140ms ease, border-color 140ms ease;
+    }
+    button:disabled {
+      cursor: wait;
+      opacity: 0.62;
+      transform: none;
+    }
+    button.saving {
+      border: 1px solid rgba(20, 184, 166, 0.32);
+      box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.08);
     }
     button.secondary {
       background: rgba(15, 23, 42, 0.9);
@@ -365,6 +872,38 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       min-height: 22px;
       color: var(--muted);
       font-size: 0.92rem;
+    }
+    .status-toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 80;
+      width: min(360px, calc(100vw - 32px));
+      padding: 14px 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(8, 13, 24, 0.94);
+      color: var(--text);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(16px);
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+    .status-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .status-toast.info {
+      border-color: rgba(56, 189, 248, 0.32);
+    }
+    .status-toast.success {
+      border-color: rgba(74, 222, 128, 0.32);
+    }
+    .status-toast.error {
+      border-color: rgba(251, 113, 133, 0.38);
+      color: #fecdd3;
     }
     .items, .admin-list {
       display: grid;
@@ -394,10 +933,19 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       font-size: 0.82rem;
     }
     .entity {
-      padding: 18px;
+      padding: 18px 20px;
       border-radius: 20px;
       background:
         linear-gradient(180deg, rgba(20, 28, 48, 0.88), rgba(13, 19, 35, 0.96));
+    }
+    .entity-side {
+      display: grid;
+      gap: 10px;
+      justify-items: end;
+    }
+    .entity-status {
+      display: flex;
+      justify-content: flex-end;
     }
     .entity-actions {
       display: flex;
@@ -446,6 +994,9 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       gap: 12px;
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .full-row {
+      grid-column: 1 / -1;
+    }
     details {
       border: 1px solid var(--line);
       border-radius: 16px;
@@ -464,11 +1015,14 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       letter-spacing: 0.16em;
     }
     @media (max-width: 1040px) {
-      .hero, .grid-review, .grid-admin, .insight-grid {
+      .hero, .grid-review, .grid-admin, .intro-grid, .hero.hero-intro, .story-layout, .workflow-grid, .signal-bar {
         grid-template-columns: 1fr;
       }
-      .stat-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+      .hero-facts {
+        grid-template-columns: 1fr;
+      }
+      .console-grid {
+        grid-template-columns: 1fr;
       }
     }
     @media (max-width: 700px) {
@@ -479,7 +1033,34 @@ function sharedStyles(activePage: "intro" | "admin"): string {
         flex-direction: column;
         align-items: stretch;
       }
-      .stat-grid, .field-grid {
+      .hero-actions, .flow-strip, .closing-banner {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .flow-arrow {
+        display: none;
+      }
+      .field-grid {
+        grid-template-columns: 1fr;
+      }
+      .search-input {
+        min-width: 0;
+        width: 100%;
+      }
+      .intro-copy, .hero-visual, .feature-card, .split-card, .story-card, .workflow-card, .closing-banner, .signal-pill, .console-card {
+        padding: 18px;
+      }
+      .logo-stage {
+        min-height: 240px;
+      }
+      .console-head {
+        flex-direction: column;
+      }
+      .status-toast {
+        right: 12px;
+        bottom: 12px;
+      }
+      .secret-input-row {
         grid-template-columns: 1fr;
       }
     }
@@ -499,7 +1080,9 @@ function renderFrame(activePage: "intro" | "admin", body: string, script: string
     <main class="wrap">
       <div class="topbar">
         <div class="brand">
-          <span class="brand-dot"></span>
+          <span class="brand-mark-shell">
+            <img src="${appPath("/assets/zo-logo.png")}" alt="Zo logo" class="brand-mark" />
+          </span>
           <span>zo-backlog</span>
         </div>
         <nav class="nav">
@@ -516,209 +1099,68 @@ function renderFrame(activePage: "intro" | "admin", body: string, script: string
 
 function renderIntroPage(): string {
   const body = `
-    <section class="hero">
-      <div>
-        <div class="section-label">Private control surface</div>
-        <h1 class="title">zo-backlog</h1>
-        <p class="subtitle">
-          Connect Notion workspaces, register routed backlogs, and keep credential handling in Turso while the
-          actual backlog items remain in Notion.
-        </p>
-        <div id="introNotice" class="notice"></div>
-        <div class="toolbar" style="margin-top:16px;">
-          <a href="${appPath("/admin")}" class="action-link">Open admin</a>
-        </div>
-      </div>
-      <div class="card panel stack">
-        <div>
-          <div class="section-label">Operating model</div>
-          <div style="font-size:1.25rem; margin-top:8px; font-weight:600;">Notion-managed backlogs</div>
-        </div>
-        <div class="muted">Use Admin to connect accounts, attach data sources, and pick a default backlog. Item creation and daily workflow stay in Notion.</div>
-        <a href="${appPath("/admin")}" class="action-link secondary">Go to setup</a>
-      </div>
-    </section>
-
-    <section id="stats" class="stat-grid">
-      <div class="card stat">
-        <div class="label">Accounts</div>
-        <div id="introAccounts" class="value">0</div>
-      </div>
-      <div class="card stat">
-        <div class="label">Backlogs</div>
-        <div id="introBacklogs" class="value">0</div>
-      </div>
-      <div class="card stat">
-        <div class="label">Default</div>
-        <div id="introDefault" class="value">None</div>
-      </div>
-      <div class="card stat">
-        <div class="label">Storage</div>
-        <div class="value">Notion</div>
-      </div>
-    </section>
-
-    <section id="insights" class="insight-grid"></section>
-
-    <section class="grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
-      <div class="card panel stack">
-        <div>
-          <div class="section-label">How it works</div>
-          <h2 style="margin:4px 0 0;">One registry, many backlogs</h2>
-        </div>
-        <div class="muted">Store encrypted Notion account connections in Turso, map each backlog to a data source, and keep the actual queue inside Notion where the team already works.</div>
-        <div class="stack">
-          <div class="pill neutral">1. Connect a Notion account</div>
-          <div class="pill neutral">2. Register a routed backlog</div>
-          <div class="pill neutral">3. Set a default and test the mapping</div>
-        </div>
-      </div>
-      <div class="card panel stack">
-        <div>
-          <div class="section-label">Linked backlogs</div>
-          <h2 style="margin:4px 0 0;">Current setup</h2>
-        </div>
-        <div id="introBacklogList" class="items">
-          <div class="empty">Loading configured backlogs…</div>
-        </div>
-      </div>
-    </section>
-  `;
-
-  const script = `
-    const APP_BASE_PATH = ${JSON.stringify(env.appBasePath)};
-    const introNotice = document.getElementById('introNotice');
-    const introAccounts = document.getElementById('introAccounts');
-    const introBacklogs = document.getElementById('introBacklogs');
-    const introDefault = document.getElementById('introDefault');
-    const introBacklogList = document.getElementById('introBacklogList');
-    const insightsEl = document.getElementById('insights');
-
-    function escapeHtml(value) {
-      return String(value)
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;');
-    }
-
-    function appPath(path) {
-      if (!APP_BASE_PATH) return path;
-      return path === '/' ? APP_BASE_PATH : APP_BASE_PATH + path;
-    }
-
-    async function request(path, options) {
-      const response = await fetch(appPath(path), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        ...options,
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || ('Request failed (' + response.status + ')'));
-      }
-
-      return data;
-    }
-
-    function setNotice(message, isError = false) {
-      introNotice.textContent = message;
-      introNotice.style.color = isError ? '#fca5a5' : 'var(--muted)';
-    }
-
-    function renderWorkflowCards(backlogs) {
-      const sections = [
-        ['Accounts', 'Encrypted workspace credentials live in Turso and are only decrypted when the backend needs to call Notion.', backlogs.length ? 'Configured and reusable across multiple backlogs.' : 'No accounts linked yet.'],
-        ['Backlogs', 'Each backlog points to one Notion data source plus a field mapping for predictable routing.', backlogs.length ? backlogs.length + ' linked backlog' + (backlogs.length === 1 ? '' : 's') + ' available.' : 'Add your first backlog from Admin.'],
-        ['Operating flow', 'Use Admin as the registry surface. Teams keep daily item movement inside Notion.', backlogs.find((entry) => entry.isDefault) ? 'Default backlog is ready.' : 'Choose a default backlog once you have more than one.'],
-      ];
-
-      insightsEl.innerHTML = sections.map(([title, summary, detail]) => \`
-        <article class="card insight">
-          <h2>\${escapeHtml(title)}</h2>
-          <div class="muted">\${escapeHtml(summary)}</div>
-          <div class="muted">\${escapeHtml(detail)}</div>
-        </article>
-      \`).join('');
-    }
-
-    function renderBacklogs(backlogs) {
-      if (!backlogs.length) {
-        introBacklogList.innerHTML = '<div class="empty">No linked backlogs yet. Open Admin to add your first routed backlog.</div>';
-        return;
-      }
-
-      introBacklogList.innerHTML = backlogs.map((backlog) => \`
-        <article class="card item">
-          <div class="item-head">
-            <div>
-              <h3 class="item-title">\${escapeHtml(backlog.label)}</h3>
-              <div class="item-meta">
-                <span class="pill neutral">Key \${escapeHtml(backlog.key)}</span>
-                <span class="pill neutral">\${escapeHtml(backlog.notionAccountLabel)}</span>
-                \${backlog.isDefault ? '<span class="pill default">Default</span>' : ''}
-              </div>
-            </div>
+    <section class="hero hero-intro">
+      <div class="card intro-copy">
+        <div class="hero-lead">
+          <div class="section-label-row">
+            <div class="section-label">Private Notion backlog router</div>
+            <div class="micro-pill">Built for Zo agents</div>
           </div>
-          <div class="entity-note">Data source <span class="codeish">\${escapeHtml(backlog.notionDataSourceId)}</span></div>
-          <div class="muted">Validation: \${escapeHtml(backlog.lastValidationMessage || 'Not tested yet')}</div>
-        </article>
-      \`).join('');
-    }
+          <h1 class="title">One calm layer between Zo and your Notion backlogs.</h1>
+          <p class="subtitle">Zo agents send backlog work to zo-backlog first. The service then applies the right routing, credentials, and field mapping before reading from or writing to Notion.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="action-link" href="${appPath("/admin")}">Open admin</a>
+          <a class="action-link secondary" href="${appPath("/health")}">Health check</a>
+        </div>
+      </div>
 
-    async function loadIntro() {
-      try {
-        const state = await request('/api/admin/state');
-        introAccounts.textContent = String(state.accounts.length);
-        introBacklogs.textContent = String(state.backlogs.length);
-        const defaultBacklog = state.backlogs.find((entry) => entry.isDefault);
-        introDefault.textContent = defaultBacklog ? defaultBacklog.label : 'None';
-        renderWorkflowCards(state.backlogs);
-        renderBacklogs(state.backlogs);
-        if (!state.accounts.length) {
-          setNotice('Open Admin to connect your first Notion workspace.');
-          return;
-        }
-        if (!state.backlogs.length) {
-          setNotice('Accounts are ready. Next step is adding a backlog mapping in Admin.');
-          return;
-        }
-        setNotice('Registry looks healthy. Use Admin to manage accounts and backlog routing.');
-      } catch (error) {
-        setNotice(error.message, true);
-        introBacklogList.innerHTML = '<div class="empty">Unable to load setup details right now.</div>';
-        insightsEl.innerHTML = \`
-          <article class="card insight">
-            <h2>Unavailable</h2>
-            <div class="muted">The intro page could not load the current registry state.</div>
-            <div class="muted">Open Admin once the service is healthy again.</div>
-          </article>
-        \`;
-      }
-    }
+      <div class="card hero-visual" aria-label="zo-backlog flow">
+        <div class="logo-stage">
+          <img src="${appPath("/assets/zo-logo.png")}" alt="Zo logo" />
+        </div>
+        <div class="flow-strip" aria-label="Agent work routing flow">
+          <div class="flow-node">Zo agents</div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-node active">zo-backlog</div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-node">Notion</div>
+        </div>
+      </div>
+    </section>
 
-    loadIntro();
+    <section class="intro-grid" aria-label="What zo-backlog does">
+      <article class="card feature-card">
+        <div class="section-label">Connect</div>
+        <h2 class="section-title">Store Notion access once.</h2>
+        <p class="feature-copy">Keep account credentials and backlog definitions inside the service instead of spreading them across prompts and scripts.</p>
+      </article>
+      <article class="card feature-card">
+        <div class="section-label">Route</div>
+        <h2 class="section-title">Translate agent requests into Notion updates.</h2>
+        <p class="feature-copy">Agents use one stable service, while zo-backlog chooses the right backlog, mapping, and Notion operation behind the scenes.</p>
+      </article>
+      <article class="card feature-card">
+        <div class="section-label">Operate</div>
+        <h2 class="section-title">Keep the real work in Notion.</h2>
+        <p class="feature-copy">Items, statuses, priorities, and daily edits stay in Notion. This page is just the control layer around it.</p>
+      </article>
+    </section>
   `;
 
-  return renderFrame("intro", body, script);
+  return renderFrame("intro", body, "");
 }
 
 function renderAdminPage(): string {
   const body = `
     <section class="hero">
       <div class="admin-intro">
-        <h1 class="title">Admin</h1>
-        <p class="subtitle">
-          Manage encrypted Notion account connections and linked backlog definitions. Credentials are stored
-          in Turso after app-side encryption, while backlog items stay in Notion.
-        </p>
-        <div id="adminNotice" class="notice"></div>
+        <h1 class="title compact">Admin</h1>
+        <p class="subtitle">Manage accounts and routed backlogs.</p>
+        <div id="adminNotice" class="notice" role="status" aria-live="polite"></div>
       </div>
     </section>
+    <div id="statusToast" class="status-toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <section class="admin-tabs" aria-label="Admin sections">
       <button type="button" id="accountsTab" class="admin-tab active">Accounts</button>
@@ -733,9 +1175,10 @@ function renderAdminPage(): string {
               <div>
                 <div class="section-label">Connected</div>
                 <h2 style="margin:4px 0 0;">Notion accounts</h2>
+                <p class="section-copy">Workspace name comes from Notion. Integration shows the Notion bot that owns the API key.</p>
               </div>
-              <div class="list-actions">
-                <p class="muted">Edit labels, retest connections, or rotate tokens from here.</p>
+              <div class="list-toolbar">
+                <input id="accountSearchInput" class="search-input" placeholder="Filter accounts" />
                 <button type="button" id="addAccountButton">Add account</button>
               </div>
             </div>
@@ -752,8 +1195,8 @@ function renderAdminPage(): string {
                 <div class="section-label">Active</div>
                 <h2 style="margin:4px 0 0;">Linked backlogs</h2>
               </div>
-              <div class="list-actions">
-                <p class="muted">Default backlog, validation state, and source mapping live here.</p>
+              <div class="list-toolbar">
+                <input id="backlogSearchInput" class="search-input" placeholder="Filter backlogs" />
                 <button type="button" id="addBacklogButton">Add backlog</button>
               </div>
             </div>
@@ -770,7 +1213,7 @@ function renderAdminPage(): string {
           <div class="composer-head">
             <div class="section-label">Accounts</div>
             <h2 id="accountModalTitle" class="section-title">Connect a Notion workspace</h2>
-            <p id="accountModalCopy" class="section-copy">Add one account per token and workspace pairing. Tokens are encrypted before storage and only decrypted when the backend needs to call Notion.</p>
+            <p id="accountModalCopy" class="section-copy">Paste a Notion API key. zo-backlog will detect the workspace name from Notion automatically.</p>
           </div>
           <button type="button" id="accountModalClose" class="secondary" data-close-account-modal="true">Close</button>
         </div>
@@ -778,23 +1221,23 @@ function renderAdminPage(): string {
         <form id="accountForm" class="stack">
           <input type="hidden" name="accountId" />
           <div class="field-grid">
-            <label>
+            <label class="full-row">
               Account label
               <input name="label" placeholder="Personal Notion" required />
             </label>
-            <label>
-              Workspace name
-              <input name="workspaceName" placeholder="Optional display name" />
-            </label>
-          </div>
-          <div class="field-grid">
-            <label>
-              Notion token
-              <input name="notionToken" type="password" placeholder="Paste internal integration token" />
-            </label>
-            <label>
-              Notion version
-              <input name="notionVersion" placeholder="2026-03-11" />
+            <label class="secret-field full-row">
+              Notion API key
+              <div class="secret-input-row">
+                <input name="notionToken" type="password" placeholder="Paste Notion API key" autocomplete="off" />
+                <button type="button" id="accountTokenToggle" class="secret-toggle" aria-label="Show Notion API key" data-visible="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                  <span>Show</span>
+                </button>
+              </div>
+              <span class="help-text">Click Show to reveal the saved key. Paste a new key only when creating or rotating access.</span>
             </label>
           </div>
           <div class="toolbar">
@@ -927,6 +1370,7 @@ function renderAdminPage(): string {
   const script = `
     const APP_BASE_PATH = ${JSON.stringify(env.appBasePath)};
     const adminNotice = document.getElementById('adminNotice');
+    const statusToast = document.getElementById('statusToast');
     const accountsTab = document.getElementById('accountsTab');
     const backlogsTab = document.getElementById('backlogsTab');
     const accountsPanel = document.getElementById('accountsPanel');
@@ -938,6 +1382,7 @@ function renderAdminPage(): string {
     const accountModalCopy = document.getElementById('accountModalCopy');
     const accountModalClose = document.getElementById('accountModalClose');
     const accountSubmitButton = document.getElementById('accountSubmitButton');
+    const accountTokenToggle = document.getElementById('accountTokenToggle');
     const backlogModal = document.getElementById('backlogModal');
     const backlogModalTitle = document.getElementById('backlogModalTitle');
     const backlogModalCopy = document.getElementById('backlogModalCopy');
@@ -947,15 +1392,19 @@ function renderAdminPage(): string {
     const backlogForm = document.getElementById('backlogForm');
     const accountsList = document.getElementById('accountsList');
     const backlogsList = document.getElementById('backlogsList');
+    const accountSearchInput = document.getElementById('accountSearchInput');
+    const backlogSearchInput = document.getElementById('backlogSearchInput');
     const accountCancel = document.getElementById('accountCancel');
     const backlogCancel = document.getElementById('backlogCancel');
     const backlogAccountSelect = document.getElementById('backlogAccountSelect');
+    const accountTokenInput = accountForm.elements.notionToken;
 
     let adminState = {
       defaults: null,
       accounts: [],
       backlogs: [],
     };
+    let noticeTimer = null;
 
     function escapeHtml(value) {
       return String(value)
@@ -976,9 +1425,54 @@ function renderAdminPage(): string {
       return '<span class="pill neutral">' + escapeHtml(message || 'Not tested yet') + '</span>';
     }
 
-    function setNotice(message, isError = false) {
+    function integrationNameFromMessage(message) {
+      if (!message) return '';
+      const marker = ' via ';
+      const index = message.lastIndexOf(marker);
+      return index >= 0 ? message.slice(index + marker.length).trim() : '';
+    }
+
+    function setNotice(message, isError = false, variant = null) {
+      const tone = variant || (isError ? 'error' : 'success');
       adminNotice.textContent = message;
-      adminNotice.style.color = isError ? '#fca5a5' : 'var(--muted)';
+      adminNotice.style.color = isError ? '#fca5a5' : tone === 'success' ? '#86efac' : 'var(--muted)';
+      statusToast.textContent = message;
+      statusToast.className = 'status-toast show ' + tone;
+
+      if (noticeTimer) {
+        window.clearTimeout(noticeTimer);
+      }
+      if (tone !== 'info') {
+        noticeTimer = window.setTimeout(() => {
+          statusToast.classList.remove('show');
+        }, 4500);
+      }
+    }
+
+    function setSubmitState(button, isSaving, savingLabel) {
+      if (!button.dataset.readyLabel) {
+        button.dataset.readyLabel = button.textContent;
+      }
+      button.disabled = isSaving;
+      button.classList.toggle('saving', isSaving);
+      button.textContent = isSaving ? savingLabel : button.dataset.readyLabel;
+    }
+
+    function setReadySubmitLabel(button, label) {
+      button.dataset.readyLabel = label;
+      button.disabled = false;
+      button.classList.remove('saving');
+      button.textContent = label;
+    }
+
+    function setTokenVisibility(isVisible) {
+      accountTokenInput.type = isVisible ? 'text' : 'password';
+      accountTokenToggle.dataset.visible = isVisible ? 'true' : 'false';
+      accountTokenToggle.setAttribute('aria-label', isVisible ? 'Hide Notion API key' : 'Show Notion API key');
+      const label = accountTokenToggle.querySelector('span');
+      if (label) {
+        label.textContent = isVisible ? 'Hide' : 'Show';
+      }
     }
 
     function setActiveTab(tab) {
@@ -1031,12 +1525,10 @@ function renderAdminPage(): string {
     function resetAccountForm() {
       accountForm.reset();
       accountForm.elements.accountId.value = '';
-      if (adminState.defaults) {
-        accountForm.elements.notionVersion.value = adminState.defaults.notionVersion;
-      }
+      setTokenVisibility(false);
       accountModalTitle.textContent = 'Connect a Notion workspace';
-      accountModalCopy.textContent = 'Add one account per token and workspace pairing. Tokens are encrypted before storage and only decrypted when the backend needs to call Notion.';
-      accountSubmitButton.textContent = 'Save account';
+      accountModalCopy.textContent = 'Paste a Notion API key. zo-backlog will detect the workspace name from Notion automatically.';
+      setReadySubmitLabel(accountSubmitButton, 'Save account');
     }
 
     function resetBacklogForm() {
@@ -1062,47 +1554,78 @@ function renderAdminPage(): string {
       }
       backlogModalTitle.textContent = 'Register a routed backlog';
       backlogModalCopy.textContent = 'Define the backlog key, link it to an account, and keep the Notion field mapping close to the source so Notion stays predictable.';
-      backlogSubmitButton.textContent = 'Save backlog';
+      setReadySubmitLabel(backlogSubmitButton, 'Save backlog');
     }
 
     function renderAccounts() {
-      if (!adminState.accounts.length) {
-        accountsList.innerHTML = '<div class="empty">No accounts yet. Use the Add account button to connect your first Notion workspace.</div>';
+      const query = accountSearchInput.value.trim().toLowerCase();
+      const accounts = adminState.accounts.filter((account) => {
+        if (!query) return true;
+        const haystack = [
+          account.label,
+          account.workspaceName,
+          account.notionVersion,
+          account.lastValidationMessage,
+        ].filter(Boolean).join(' ').toLowerCase();
+        return haystack.includes(query);
+      });
+
+      if (!accounts.length) {
+        accountsList.innerHTML = query
+          ? '<div class="empty">No accounts match this filter.</div>'
+          : '<div class="empty">No accounts yet. Use the Add account button to connect your first Notion workspace.</div>';
         return;
       }
 
-      accountsList.innerHTML = adminState.accounts.map((account) => \`
+      accountsList.innerHTML = accounts.map((account) => {
+        const integrationName = integrationNameFromMessage(account.lastValidationMessage);
+        return \`
         <article class="card entity" data-entity="account" data-id="\${escapeHtml(account.id)}">
           <div class="entity-head">
             <div>
               <h3 class="entity-title">\${escapeHtml(account.label)}</h3>
               <div class="entity-meta">
-                \${validationPill(account.lastValidationOk, 'Not tested yet')}
-                <span class="pill neutral">Version \${escapeHtml(account.notionVersion)}</span>
-                <span class="pill neutral">\${escapeHtml(account.backlogCount)} linked backlog\${account.backlogCount === 1 ? '' : 's'}</span>
+                <span class="pill neutral">Workspace: \${escapeHtml(account.workspaceName || 'Not detected')}</span>
+                <span class="pill neutral">\${escapeHtml(account.backlogCount)} backlog\${account.backlogCount === 1 ? '' : 's'}</span>
+                \${integrationName ? '<span class="pill neutral">Integration: ' + escapeHtml(integrationName) + '</span>' : ''}
               </div>
             </div>
-            <div class="entity-actions">
-              <button type="button" class="secondary" data-action="edit-account">Edit</button>
-              <button type="button" class="warning" data-action="test-account">Test</button>
-              <button type="button" class="danger" data-action="delete-account">Delete</button>
+            <div class="entity-side">
+              <div class="entity-status">\${validationPill(account.lastValidationOk, 'Not tested yet')}</div>
+              <div class="entity-actions">
+                <button type="button" class="secondary" data-action="edit-account">Edit</button>
+                <button type="button" class="warning" data-action="test-account">Test</button>
+                <button type="button" class="danger" data-action="delete-account">Delete</button>
+              </div>
             </div>
           </div>
-          <div class="entity-body">
-            <div class="entity-note">Workspace: <strong>\${escapeHtml(account.workspaceName || 'Not set')}</strong></div>
-            <div class="entity-note">Last validation: \${escapeHtml(account.lastValidatedAt || 'Never')} \${account.lastValidationMessage ? '· ' + escapeHtml(account.lastValidationMessage) : ''}</div>
-          </div>
         </article>
-      \`).join('');
+      \`;
+      }).join('');
     }
 
     function renderBacklogs() {
-      if (!adminState.backlogs.length) {
-        backlogsList.innerHTML = '<div class="empty">No backlogs yet. Use the Add backlog button after connecting an account.</div>';
+      const query = backlogSearchInput.value.trim().toLowerCase();
+      const backlogs = adminState.backlogs.filter((backlog) => {
+        if (!query) return true;
+        const haystack = [
+          backlog.label,
+          backlog.key,
+          backlog.notionAccountLabel,
+          backlog.notionDataSourceId,
+          backlog.lastValidationMessage,
+        ].filter(Boolean).join(' ').toLowerCase();
+        return haystack.includes(query);
+      });
+
+      if (!backlogs.length) {
+        backlogsList.innerHTML = query
+          ? '<div class="empty">No backlogs match this filter.</div>'
+          : '<div class="empty">No backlogs yet. Use the Add backlog button after connecting an account.</div>';
         return;
       }
 
-      backlogsList.innerHTML = adminState.backlogs.map((backlog) => \`
+      backlogsList.innerHTML = backlogs.map((backlog) => \`
         <article class="card entity" data-entity="backlog" data-id="\${escapeHtml(backlog.id)}">
           <div class="entity-head">
             <div>
@@ -1120,11 +1643,6 @@ function renderAdminPage(): string {
               \${backlog.isDefault ? '' : '<button type="button" class="secondary" data-action="default-backlog">Set default</button>'}
               <button type="button" class="danger" data-action="delete-backlog">Delete</button>
             </div>
-          </div>
-          <div class="entity-body">
-            <div class="entity-note">Data source id</div>
-            <div class="codeish">\${escapeHtml(backlog.notionDataSourceId)}</div>
-            <div class="entity-note">Last validation: \${escapeHtml(backlog.lastValidatedAt || 'Never')} \${backlog.lastValidationMessage ? '· ' + escapeHtml(backlog.lastValidationMessage) : ''}</div>
           </div>
         </article>
       \`).join('');
@@ -1176,12 +1694,10 @@ function renderAdminPage(): string {
       resetAccountForm();
       accountForm.elements.accountId.value = account.id;
       accountForm.elements.label.value = account.label;
-      accountForm.elements.workspaceName.value = account.workspaceName || '';
-      accountForm.elements.notionVersion.value = account.notionVersion || '';
       accountForm.elements.notionToken.value = '';
       accountModalTitle.textContent = 'Edit Notion account';
-      accountModalCopy.textContent = 'Update labels, workspace naming, or rotate the stored token only when you need to change it.';
-      accountSubmitButton.textContent = 'Save changes';
+      accountModalCopy.textContent = 'Saved keys stay hidden. Paste a new key only if you want to rotate it.';
+      setReadySubmitLabel(accountSubmitButton, 'Save changes');
       openAccountModal();
     }
 
@@ -1209,7 +1725,7 @@ function renderAdminPage(): string {
       backlogForm.elements.priority4.value = backlog.notionPriorityNames['4'];
       backlogModalTitle.textContent = 'Edit backlog routing';
       backlogModalCopy.textContent = 'Update labels, data source mapping, default selection, or any of the advanced property names used for this backlog.';
-      backlogSubmitButton.textContent = 'Save changes';
+      setReadySubmitLabel(backlogSubmitButton, 'Save changes');
       openBacklogModal();
     }
 
@@ -1219,6 +1735,14 @@ function renderAdminPage(): string {
 
     backlogsTab.addEventListener('click', () => {
       setActiveTab('backlogs');
+    });
+
+    accountSearchInput.addEventListener('input', () => {
+      renderAccounts();
+    });
+
+    backlogSearchInput.addEventListener('input', () => {
+      renderBacklogs();
     });
 
     addAccountButton.addEventListener('click', () => {
@@ -1231,6 +1755,30 @@ function renderAdminPage(): string {
       setActiveTab('backlogs');
       resetBacklogForm();
       openBacklogModal();
+    });
+
+    accountTokenToggle.addEventListener('click', async () => {
+      const shouldShow = accountTokenInput.type === 'password';
+      const accountId = String(accountForm.elements.accountId.value || '');
+
+      if (shouldShow && accountId && !accountTokenInput.value) {
+        const originalText = accountTokenToggle.textContent;
+        accountTokenToggle.disabled = true;
+        accountTokenToggle.querySelector('span').textContent = 'Loading';
+        try {
+          const result = await request('/api/admin/accounts/' + encodeURIComponent(accountId) + '/token');
+          accountTokenInput.value = result.notionToken || '';
+        } catch (error) {
+          setNotice(error.message, true, 'error');
+          return;
+        } finally {
+          accountTokenToggle.disabled = false;
+          accountTokenToggle.querySelector('span').textContent = originalText?.trim() || 'Show';
+        }
+      }
+
+      setTokenVisibility(shouldShow);
+      accountTokenInput.focus();
     });
 
     accountModalClose.addEventListener('click', () => {
@@ -1271,8 +1819,6 @@ function renderAdminPage(): string {
       const accountId = formData.get('accountId');
       const payload = {
         label: formData.get('label'),
-        workspaceName: formData.get('workspaceName'),
-        notionVersion: formData.get('notionVersion'),
       };
 
       const notionToken = String(formData.get('notionToken') || '').trim();
@@ -1281,28 +1827,31 @@ function renderAdminPage(): string {
       }
 
       if (!accountId && !notionToken) {
-        setNotice('Notion token is required for a new account.', true);
+        setNotice('Notion token is required for a new account.', true, 'error');
         return;
       }
 
       try {
-        setNotice(accountId ? 'Updating account…' : 'Creating account…');
+        setSubmitState(accountSubmitButton, true, accountId ? 'Saving changes…' : 'Creating account…');
+        setNotice(accountId ? 'Saving account changes…' : 'Creating account…', false, 'info');
         await request(accountId ? ('/api/admin/accounts/' + encodeURIComponent(accountId)) : '/api/admin/accounts', {
           method: accountId ? 'PATCH' : 'POST',
           body: JSON.stringify(payload),
         });
         await loadState(true);
         closeAccountModal(true);
-        setNotice(accountId ? 'Account updated.' : 'Account created.');
+        setNotice(accountId ? 'Account updated.' : 'Account created.', false, 'success');
       } catch (error) {
-        setNotice(error.message, true);
+        setNotice(error.message, true, 'error');
+      } finally {
+        setSubmitState(accountSubmitButton, false, '');
       }
     });
 
     backlogForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!adminState.accounts.length) {
-        setNotice('Add an account first.', true);
+        setNotice('Add an account first.', true, 'error');
         return;
       }
 
@@ -1330,16 +1879,19 @@ function renderAdminPage(): string {
       };
 
       try {
-        setNotice(backlogId ? 'Updating backlog…' : 'Creating backlog…');
+        setSubmitState(backlogSubmitButton, true, backlogId ? 'Saving changes…' : 'Creating backlog…');
+        setNotice(backlogId ? 'Saving backlog changes…' : 'Creating backlog…', false, 'info');
         await request(backlogId ? ('/api/admin/backlogs/' + encodeURIComponent(backlogId)) : '/api/admin/backlogs', {
           method: backlogId ? 'PATCH' : 'POST',
           body: JSON.stringify(payload),
         });
         await loadState(true);
         closeBacklogModal(true);
-        setNotice(backlogId ? 'Backlog updated.' : 'Backlog created.');
+        setNotice(backlogId ? 'Backlog updated.' : 'Backlog created.', false, 'success');
       } catch (error) {
-        setNotice(error.message, true);
+        setNotice(error.message, true, 'error');
+      } finally {
+        setSubmitState(backlogSubmitButton, false, '');
       }
     });
 
@@ -1769,6 +2321,14 @@ app.patch(appPath("/api/admin/accounts/:id"), async (c) => {
   }
 });
 
+app.get(appPath("/api/admin/accounts/:id/token"), async (c) => {
+  try {
+    return c.json(await registry.revealAccountToken(c.req.param("id")!));
+  } catch (error) {
+    return jsonError(c, error);
+  }
+});
+
 app.delete(appPath("/api/admin/accounts/:id"), async (c) => {
   try {
     await registry.deleteAccount(c.req.param("id")!);
@@ -1828,6 +2388,15 @@ app.post(appPath("/api/admin/backlogs/:id/test"), async (c) => {
     return jsonError(c, error);
   }
 });
+
+app.get(appPath("/assets/zo-logo.png"), () =>
+  new Response(zoLogoFile, {
+    headers: {
+      "content-type": zoLogoFile.type || "image/png",
+      "cache-control": "public, max-age=86400",
+    },
+  })
+);
 
 app.get(appPath("/"), (c) => c.html(renderIntroPage()));
 app.get(appPath("/admin"), (c) => c.html(renderAdminPage()));

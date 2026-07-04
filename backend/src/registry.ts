@@ -150,6 +150,25 @@ function normalizeOptionalText(value: unknown): string | null {
   return trimmed ? trimmed : null;
 }
 
+function workspaceNameFromMeResponse(response: Record<string, unknown>): string | null {
+  const bot = response.bot;
+  if (!bot || typeof bot !== "object") {
+    return null;
+  }
+
+  const workspaceName = (bot as Record<string, unknown>).workspace_name;
+  return normalizeOptionalText(workspaceName);
+}
+
+function actorNameFromMeResponse(response: Record<string, unknown>): string | null {
+  return normalizeOptionalText(response.name);
+}
+
+function connectionMessage(workspaceName: string | null, actorName: string | null): string {
+  const workspace = workspaceName ?? "Notion";
+  return actorName ? `Connected to ${workspace} via ${actorName}` : `Connected to ${workspace}`;
+}
+
 function requireText(field: string, value: unknown): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new RegistryError(400, `${field} is required`);
@@ -357,8 +376,10 @@ export class RegistryStore {
   async createAccount(input: Record<string, unknown>): Promise<AdminAccount> {
     const label = requireText("label", input.label);
     const notionToken = requireText("notionToken", input.notionToken);
-    const workspaceName = normalizeOptionalText(input.workspaceName);
     const notionVersion = normalizeOptionalText(input.notionVersion) ?? this.env.notionDefaults.notionVersion;
+    const response = await this.requestNotion(notionToken, notionVersion, "/users/me");
+    const workspaceName = workspaceNameFromMeResponse(response);
+    const actorName = actorNameFromMeResponse(response);
     const now = nowIso();
     const id = crypto.randomUUID();
 
@@ -366,13 +387,16 @@ export class RegistryStore {
       sql: `insert into notion_accounts (
         id, label, workspace_name, token_ciphertext, notion_version,
         last_validated_at, last_validation_ok, last_validation_message, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, null, null, null, ?, ?)`,
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         id,
         label,
         workspaceName,
         encryptSecret(this.env.appEncryptionKey, notionToken),
         notionVersion,
+        now,
+        1,
+        connectionMessage(workspaceName, actorName),
         now,
         now,
       ],
@@ -407,11 +431,22 @@ export class RegistryStore {
 
     if (input.notionToken !== undefined) {
       const notionToken = requireText("notionToken", input.notionToken);
+      const notionVersion = input.notionVersion !== undefined
+        ? normalizeOptionalText(input.notionVersion) ?? this.env.notionDefaults.notionVersion
+        : existing.notionVersion;
+      const response = await this.requestNotion(notionToken, notionVersion, "/users/me");
+      const workspaceName = workspaceNameFromMeResponse(response);
+      const actorName = actorNameFromMeResponse(response);
       updates.push("token_ciphertext = ?");
       args.push(encryptSecret(this.env.appEncryptionKey, notionToken));
-      updates.push("last_validated_at = null");
-      updates.push("last_validation_ok = null");
-      updates.push("last_validation_message = null");
+      updates.push("workspace_name = ?");
+      args.push(workspaceName);
+      updates.push("last_validated_at = ?");
+      args.push(nowIso());
+      updates.push("last_validation_ok = ?");
+      args.push(1);
+      updates.push("last_validation_message = ?");
+      args.push(connectionMessage(workspaceName, actorName));
     }
 
     if (!updates.length) {
@@ -428,6 +463,17 @@ export class RegistryStore {
     });
 
     return this.requireAdminAccount(id);
+  }
+
+  async revealAccountToken(id: string): Promise<{ notionToken: string }> {
+    const account = await this.getAccountRow(id);
+    if (!account) {
+      throw new RegistryError(404, "account not found");
+    }
+
+    return {
+      notionToken: decryptSecret(this.env.appEncryptionKey, account.tokenCiphertext),
+    };
   }
 
   async deleteAccount(id: string): Promise<void> {
@@ -459,9 +505,10 @@ export class RegistryStore {
     try {
       const token = decryptSecret(this.env.appEncryptionKey, account.tokenCiphertext);
       const response = await this.requestNotion(token, account.notionVersion, "/users/me");
-      const actor = response.name && typeof response.name === "string" ? response.name : "Notion connection";
-      const message = `Connection ok: ${actor}`;
-      await this.setAccountValidation(id, true, message);
+      const workspaceName = workspaceNameFromMeResponse(response);
+      const actorName = actorNameFromMeResponse(response);
+      const message = connectionMessage(workspaceName, actorName);
+      await this.setAccountValidation(id, true, message, workspaceName);
       return { ok: true, message };
     } catch (error) {
       const message = sanitizeMessage(error);
@@ -982,14 +1029,27 @@ export class RegistryStore {
     }
   }
 
-  private async setAccountValidation(id: string, ok: boolean, message: string): Promise<void> {
+  private async setAccountValidation(id: string, ok: boolean, message: string, workspaceName?: string | null): Promise<void> {
+    const timestamp = nowIso();
+    if (workspaceName !== undefined) {
+      await this.db.execute({
+        sql: `
+          update notion_accounts
+          set workspace_name = ?, last_validated_at = ?, last_validation_ok = ?, last_validation_message = ?, updated_at = ?
+          where id = ?
+        `,
+        args: [workspaceName, timestamp, ok ? 1 : 0, message, timestamp, id],
+      });
+      return;
+    }
+
     await this.db.execute({
       sql: `
         update notion_accounts
         set last_validated_at = ?, last_validation_ok = ?, last_validation_message = ?, updated_at = ?
         where id = ?
       `,
-      args: [nowIso(), ok ? 1 : 0, message, nowIso(), id],
+      args: [timestamp, ok ? 1 : 0, message, timestamp, id],
     });
   }
 
