@@ -28,6 +28,8 @@ export type AdminAccount = {
   id: string;
   label: string;
   workspaceName: string | null;
+  integrationName: string | null;
+  identityError: string | null;
   notionVersion: string;
   backlogCount: number;
   lastValidatedAt: string | null;
@@ -96,6 +98,12 @@ type BacklogRow = {
   lastValidationMessage: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+type NotionAccountIdentity = {
+  workspaceName: string | null;
+  integrationName: string | null;
+  error: string | null;
 };
 
 function nowIso(): string {
@@ -301,11 +309,13 @@ function backlogRowFromResult(row: RowRecord): BacklogRow {
   };
 }
 
-function adminAccountFromRow(row: RowRecord): AdminAccount {
+function adminAccountFromRow(row: RowRecord, identity?: NotionAccountIdentity): AdminAccount {
   return {
     id: readString(row, "id"),
     label: readString(row, "label"),
-    workspaceName: readNullableString(row, "workspace_name"),
+    workspaceName: identity ? identity.workspaceName : readNullableString(row, "workspace_name"),
+    integrationName: identity?.integrationName ?? null,
+    identityError: identity?.error ?? null,
     notionVersion: readString(row, "notion_version"),
     backlogCount: readNumber(row, "backlog_count"),
     lastValidatedAt: readNullableString(row, "last_validated_at"),
@@ -428,7 +438,13 @@ export class RegistryStore {
       order by datetime(a.updated_at) desc, datetime(a.created_at) desc
     `);
 
-    return result.rows.map((row) => adminAccountFromRow(row as RowRecord));
+    return Promise.all(
+      result.rows.map(async (row) => {
+        const record = row as RowRecord;
+        const account = accountRowFromResult(record);
+        return adminAccountFromRow(record, await this.fetchAccountIdentity(account));
+      })
+    );
   }
 
   async createAccount(input: Record<string, unknown>): Promise<AdminAccount> {
@@ -1073,6 +1089,24 @@ export class RegistryStore {
     }
 
     return adminAccountFromRow(row);
+  }
+
+  private async fetchAccountIdentity(account: AccountRow): Promise<NotionAccountIdentity> {
+    try {
+      const token = decryptSecret(this.env.appEncryptionKey, account.tokenCiphertext);
+      const response = await this.requestNotion(token, account.notionVersion, "/users/me");
+      return {
+        workspaceName: workspaceNameFromMeResponse(response),
+        integrationName: actorNameFromMeResponse(response),
+        error: null,
+      };
+    } catch (error) {
+      return {
+        workspaceName: null,
+        integrationName: null,
+        error: sanitizeMessage(error),
+      };
+    }
   }
 
   private async requireAdminBacklog(id: string): Promise<AdminBacklog> {

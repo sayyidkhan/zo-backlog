@@ -1584,13 +1584,6 @@ function renderAdminPage(): string {
       return '<span class="pill neutral">' + escapeHtml(message || 'Not tested yet') + '</span>';
     }
 
-    function integrationNameFromMessage(message) {
-      if (!message) return '';
-      const marker = ' via ';
-      const index = message.lastIndexOf(marker);
-      return index >= 0 ? message.slice(index + marker.length).trim() : '';
-    }
-
     function setNotice(message, isError = false, variant = null) {
       const tone = variant || (isError ? 'error' : 'success');
       adminNotice.textContent = message;
@@ -1690,6 +1683,8 @@ function renderAdminPage(): string {
         const haystack = [
           account.label,
           account.workspaceName,
+          account.integrationName,
+          account.identityError,
           account.notionVersion,
           account.lastValidationMessage,
           ...linkedBacklogs.flatMap((backlog) => [
@@ -1710,10 +1705,12 @@ function renderAdminPage(): string {
       }
 
       accountsList.innerHTML = accounts.map((account) => {
-        const integrationName = integrationNameFromMessage(account.lastValidationMessage);
         const linkedBacklogs = adminState.backlogs.filter((backlog) => backlog.notionAccountId === account.id);
         const isCollapsed = !query && collapsedAccountIds.has(account.id);
         const accountPanelId = 'account-details-' + account.id;
+        const workspaceLabel = account.identityError
+          ? 'Workspace: Unable to fetch'
+          : 'Workspace: ' + (account.workspaceName || 'Not detected');
         const nestedBacklogs = linkedBacklogs.length
           ? linkedBacklogs.map((backlog) => \`
               <article class="nested-backlog" data-entity="backlog" data-id="\${escapeHtml(backlog.id)}">
@@ -1755,8 +1752,9 @@ function renderAdminPage(): string {
           <div id="\${escapeHtml(accountPanelId)}" class="entity-details" \${isCollapsed ? 'hidden' : ''}>
             <div class="entity-account-row">
               <div class="entity-meta">
-                <span class="pill neutral">Workspace: \${escapeHtml(account.workspaceName || 'Not detected')}</span>
-                \${integrationName ? '<span class="pill neutral">Integration: ' + escapeHtml(integrationName) + '</span>' : ''}
+                <span class="pill neutral">\${escapeHtml(workspaceLabel)}</span>
+                \${account.integrationName ? '<span class="pill neutral">Integration: ' + escapeHtml(account.integrationName) + '</span>' : ''}
+                \${account.identityError ? '<span class="pill error">Identity fetch failed</span>' : ''}
               </div>
               <div class="entity-actions">
                 <button type="button" class="secondary" data-action="edit-account">Edit</button>
