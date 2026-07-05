@@ -2,7 +2,6 @@ import type { Client } from "@libsql/client";
 import { decryptSecret, encryptSecret } from "./crypto";
 import { ensureSchema } from "./db";
 import {
-  defaultLabelForBacklog,
   normalizeBacklogKey,
   type AppEnv,
   type BacklogConfig,
@@ -169,12 +168,71 @@ function connectionMessage(workspaceName: string | null, actorName: string | nul
   return actorName ? `Connected to ${workspace} via ${actorName}` : `Connected to ${workspace}`;
 }
 
+function plainTextFromRichText(value: unknown): string | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const text = value
+    .map((part) => {
+      if (!part || typeof part !== "object") {
+        return "";
+      }
+      const record = part as Record<string, unknown>;
+      const plainText = normalizeOptionalText(record.plain_text);
+      if (plainText) {
+        return plainText;
+      }
+      const textObject = record.text;
+      if (textObject && typeof textObject === "object") {
+        return normalizeOptionalText((textObject as Record<string, unknown>).content) ?? "";
+      }
+      return "";
+    })
+    .join("")
+    .trim();
+
+  return text || null;
+}
+
+function dataSourceTitleFromResponse(response: Record<string, unknown>): string | null {
+  return plainTextFromRichText(response.title) ?? normalizeOptionalText(response.name);
+}
+
 function requireText(field: string, value: unknown): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new RegistryError(400, `${field} is required`);
   }
 
   return value.trim();
+}
+
+function backlogKeyFromName(value: string): string {
+  const key = value
+    .trim()
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  if (!key) {
+    throw new RegistryError(400, "backlog name must include at least one letter or number");
+  }
+
+  return normalizeBacklogKey(key);
+}
+
+function backlogKeyFromInput(input: Record<string, unknown>): string {
+  const explicitKey = normalizeOptionalText(input.key);
+  if (explicitKey) {
+    return normalizeBacklogKey(explicitKey);
+  }
+
+  return backlogKeyFromName(requireText("label", input.label));
+}
+
+function backlogConnectionMessage(label: string): string {
+  return `Connected to ${label}.`;
 }
 
 function parseDefaultFlag(value: unknown): boolean {
@@ -531,16 +589,17 @@ export class RegistryStore {
   }
 
   async createBacklog(input: Record<string, unknown>): Promise<AdminBacklog> {
-    const key = normalizeBacklogKey(requireText("key", input.key));
-    const label = normalizeOptionalText(input.label) ?? defaultLabelForBacklog(key);
     const notionAccountId = requireText("notionAccountId", input.notionAccountId);
     const notionDataSourceId = requireText("notionDataSourceId", input.notionDataSourceId);
+    const identity = await this.resolveBacklogIdentity(notionAccountId, notionDataSourceId);
+    const label = identity.label;
+    const key = normalizeOptionalText(input.key)
+      ? backlogKeyFromInput({ key: input.key, label })
+      : backlogKeyFromName(label);
     const isDefault = parseDefaultFlag(input.isDefault);
     const mappings = applyMappingDefaults(input, this.env.notionDefaults);
     const now = nowIso();
     const id = crypto.randomUUID();
-
-    await this.assertAccountExists(notionAccountId);
 
     if (isDefault) {
       await this.db.execute("update notion_backlogs set is_default = 0 where is_default = 1");
@@ -599,15 +658,31 @@ export class RegistryStore {
 
     const updates: string[] = [];
     const args: Array<string | number | null> = [];
+    const shouldRefreshIdentity =
+      input.key !== undefined ||
+      input.label !== undefined ||
+      input.notionAccountId !== undefined ||
+      input.notionDataSourceId !== undefined;
 
-    if (input.key !== undefined) {
+    if (shouldRefreshIdentity) {
+      const notionAccountId =
+        input.notionAccountId !== undefined
+          ? requireText("notionAccountId", input.notionAccountId)
+          : existing.notionAccountId;
+      const notionDataSourceId =
+        input.notionDataSourceId !== undefined
+          ? requireText("notionDataSourceId", input.notionDataSourceId)
+          : existing.notionDataSourceId;
+      const identity = await this.resolveBacklogIdentity(notionAccountId, notionDataSourceId);
+
       updates.push("key = ?");
-      args.push(normalizeBacklogKey(requireText("key", input.key)));
-    }
-
-    if (input.label !== undefined) {
+      args.push(
+        normalizeOptionalText(input.key)
+          ? backlogKeyFromInput({ key: input.key, label: identity.label })
+          : backlogKeyFromName(identity.label)
+      );
       updates.push("label = ?");
-      args.push(normalizeOptionalText(input.label) ?? defaultLabelForBacklog(existing.key));
+      args.push(identity.label);
     }
 
     if (input.notionAccountId !== undefined) {
@@ -740,7 +815,7 @@ export class RegistryStore {
     try {
       const store = new NotionBacklogStore(selection.config);
       await store.init();
-      const message = "Backlog connection ok.";
+      const message = backlogConnectionMessage(selection.backlog.label);
       await this.setBacklogValidation(id, true, message);
       return { ok: true, message };
     } catch (error) {
@@ -1027,6 +1102,30 @@ export class RegistryStore {
     if (!account) {
       throw new RegistryError(400, "selected account does not exist");
     }
+  }
+
+  private async resolveBacklogIdentity(
+    notionAccountId: string,
+    notionDataSourceId: string
+  ): Promise<{ label: string }> {
+    const account = await this.getAccountRow(notionAccountId);
+    if (!account) {
+      throw new RegistryError(400, "selected account does not exist");
+    }
+
+    const token = decryptSecret(this.env.appEncryptionKey, account.tokenCiphertext);
+    const response = await this.requestNotion(
+      token,
+      account.notionVersion,
+      `/data_sources/${encodeURIComponent(notionDataSourceId)}`
+    );
+    const label = dataSourceTitleFromResponse(response);
+
+    if (!label) {
+      throw new RegistryError(400, "Notion data source is missing a title");
+    }
+
+    return { label };
   }
 
   private async setAccountValidation(id: string, ok: boolean, message: string, workspaceName?: string | null): Promise<void> {

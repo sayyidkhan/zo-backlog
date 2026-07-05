@@ -685,24 +685,155 @@ function sharedStyles(activePage: "intro" | "admin"): string {
     }
     .modal-card {
       position: relative;
-      width: min(880px, 100%);
+      width: min(840px, 100%);
       max-height: calc(100vh - 48px);
       overflow: auto;
-      padding: 20px;
+      padding: 0;
+      border-radius: 28px;
+      background:
+        radial-gradient(circle at right top, rgba(20, 184, 166, 0.12), transparent 28%),
+        linear-gradient(180deg, rgba(18, 26, 44, 0.98), rgba(10, 15, 28, 0.98));
+      box-shadow: 0 28px 90px rgba(0, 0, 0, 0.48);
     }
     .modal-head {
       display: flex;
       justify-content: space-between;
-      gap: 16px;
-      align-items: start;
+      gap: 20px;
+      align-items: flex-start;
+      padding: 18px 30px 12px;
     }
     .composer-head {
       display: grid;
       gap: 8px;
+      max-width: 58ch;
+    }
+    .modal-card .section-title {
+      font-size: clamp(1.35rem, 2.4vw, 1.82rem);
+      letter-spacing: -0.045em;
+    }
+    .modal-card .section-copy {
+      max-width: 56ch;
+      line-height: 1.55;
+    }
+    .modal-close {
+      min-width: auto;
+      border-radius: 18px;
+      padding: 12px 16px;
     }
     .subtle-rule {
       height: 1px;
       background: linear-gradient(90deg, rgba(148, 163, 184, 0.2), rgba(148, 163, 184, 0));
+    }
+    .modal-form {
+      padding: 16px 30px 0;
+      gap: 12px;
+    }
+    .modal-form .field-grid {
+      gap: 14px;
+    }
+    .modal-form label {
+      color: var(--muted);
+      font-size: 0.86rem;
+      font-weight: 650;
+    }
+    .modal-form input,
+    .modal-form select,
+    .modal-form textarea {
+      margin-top: 2px;
+      color: var(--text);
+      background: rgba(10, 15, 28, 0.58);
+      padding: 10px 12px;
+    }
+    .modal-form .inline-toggle {
+      margin-top: 2px;
+      color: var(--text);
+      background: rgba(10, 15, 28, 0.42);
+      padding: 10px 12px;
+    }
+    .modal-form details {
+      margin-top: 4px;
+    }
+    .mapping-details {
+      overflow: hidden;
+      padding: 0;
+      border-color: rgba(148, 163, 184, 0.14);
+      background: rgba(10, 15, 28, 0.26);
+    }
+    .mapping-details summary {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      align-items: center;
+      padding: 13px 16px;
+      list-style: none;
+    }
+    .mapping-details summary::-webkit-details-marker {
+      display: none;
+    }
+    .mapping-details[open] summary {
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      background: rgba(15, 23, 42, 0.34);
+    }
+    .mapping-summary-title {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+      color: var(--text);
+      font-weight: 720;
+    }
+    .mapping-optional {
+      border-radius: 999px;
+      padding: 3px 8px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .mapping-hint {
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .mapping-details .details-copy {
+      margin: 12px 16px 0;
+    }
+    .mapping-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px 16px 16px;
+    }
+    .mapping-field {
+      display: grid;
+      gap: 8px;
+      padding: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.1);
+      border-radius: 14px;
+      background: rgba(5, 10, 22, 0.34);
+    }
+    .mapping-field span {
+      color: var(--muted);
+      font-size: 0.74rem;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .mapping-field input {
+      margin-top: 0;
+      padding: 9px 10px;
+      border-radius: 12px;
+      font-size: 0.92rem;
+    }
+    .modal-actions {
+      margin: 10px -30px 0;
+      padding: 12px 30px 18px;
+      background: rgba(10, 15, 28, 0.96);
+      border-top: 1px solid rgba(148, 163, 184, 0.08);
+    }
+    .modal-actions button {
+      padding: 12px 16px;
     }
     .admin-tabs {
       display: inline-flex;
@@ -917,8 +1048,8 @@ function sharedStyles(activePage: "intro" | "admin"): string {
     .item-head, .entity-head {
       display: flex;
       justify-content: space-between;
-      gap: 14px;
-      align-items: start;
+      gap: 18px;
+      align-items: center;
     }
     .item-title, .entity-title {
       margin: 0;
@@ -933,15 +1064,17 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       font-size: 0.82rem;
     }
     .entity {
-      padding: 18px 20px;
-      border-radius: 20px;
+      padding: 22px;
+      border-radius: 22px;
       background:
-        linear-gradient(180deg, rgba(20, 28, 48, 0.88), rgba(13, 19, 35, 0.96));
+        radial-gradient(circle at top right, rgba(56, 189, 248, 0.08), transparent 26%),
+        linear-gradient(180deg, rgba(17, 24, 42, 0.82), rgba(10, 15, 28, 0.94));
     }
     .entity-side {
-      display: grid;
+      display: flex;
+      flex-direction: column;
       gap: 10px;
-      justify-items: end;
+      align-items: flex-end;
     }
     .entity-status {
       display: flex;
@@ -949,14 +1082,85 @@ function sharedStyles(activePage: "intro" | "admin"): string {
     }
     .entity-actions {
       display: flex;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
       justify-content: flex-end;
+    }
+    .entity-actions button {
+      padding: 10px 12px;
+      font-size: 0.9rem;
     }
     .entity-body {
       display: grid;
       gap: 10px;
       color: var(--muted);
+    }
+    .nested-backlogs {
+      display: grid;
+      gap: 12px;
+      margin-top: 4px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    .nested-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+    }
+    .nested-title-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .nested-title {
+      margin: 0;
+      color: var(--text);
+      font-size: 0.94rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .nested-backlog-list {
+      display: grid;
+      gap: 6px;
+    }
+    .nested-backlog {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      padding: 13px 0;
+      border-top: 1px solid rgba(148, 163, 184, 0.09);
+      background: transparent;
+    }
+    .nested-backlog:first-child {
+      border-top: 0;
+      padding-top: 2px;
+    }
+    .nested-backlog-main {
+      display: grid;
+      gap: 7px;
+      min-width: 0;
+    }
+    .nested-backlog-title {
+      margin: 0;
+      font-size: 0.96rem;
+      line-height: 1.25;
+    }
+    .nested-backlog-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .nested-backlog-actions button,
+    .nested-head button {
+      padding: 8px 10px;
+      font-size: 0.84rem;
+    }
+    .nested-head button {
+      border-radius: 999px;
     }
     .entity-note {
       line-height: 1.45;
@@ -971,7 +1175,7 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       gap: 6px;
       align-items: center;
       border-radius: 999px;
-      padding: 6px 10px;
+      padding: 5px 9px;
       border: 1px solid var(--line);
       background: rgba(15, 23, 42, 0.7);
     }
@@ -1008,6 +1212,12 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       font-weight: 600;
       color: var(--text);
     }
+    .details-copy {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
     .kicker {
       color: var(--muted);
       font-size: 0.76rem;
@@ -1033,6 +1243,10 @@ function sharedStyles(activePage: "intro" | "admin"): string {
         flex-direction: column;
         align-items: stretch;
       }
+      .nested-backlog, .nested-head {
+        flex-direction: column;
+        align-items: stretch;
+      }
       .hero-actions, .flow-strip, .closing-banner {
         flex-direction: column;
         align-items: stretch;
@@ -1040,7 +1254,8 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       .flow-arrow {
         display: none;
       }
-      .field-grid {
+      .field-grid,
+      .mapping-grid {
         grid-template-columns: 1fr;
       }
       .search-input {
@@ -1156,16 +1371,11 @@ function renderAdminPage(): string {
     <section class="hero">
       <div class="admin-intro">
         <h1 class="title compact">Admin</h1>
-        <p class="subtitle">Manage accounts and routed backlogs.</p>
+        <p class="subtitle">Manage Notion accounts and the backlogs linked under each account.</p>
         <div id="adminNotice" class="notice" role="status" aria-live="polite"></div>
       </div>
     </section>
     <div id="statusToast" class="status-toast" role="status" aria-live="polite" aria-atomic="true"></div>
-
-    <section class="admin-tabs" aria-label="Admin sections">
-      <button type="button" id="accountsTab" class="admin-tab active">Accounts</button>
-      <button type="button" id="backlogsTab" class="admin-tab">Backlogs</button>
-    </section>
 
     <section class="admin-panels">
       <div id="accountsPanel" class="admin-panel">
@@ -1175,32 +1385,14 @@ function renderAdminPage(): string {
               <div>
                 <div class="section-label">Connected</div>
                 <h2 style="margin:4px 0 0;">Notion accounts</h2>
-                <p class="section-copy">Workspace name comes from Notion. Integration shows the Notion bot that owns the API key.</p>
+                <p class="section-copy">Each account shows its Notion workspace, integration, and linked backlogs in one place.</p>
               </div>
               <div class="list-toolbar">
-                <input id="accountSearchInput" class="search-input" placeholder="Filter accounts" />
+                <input id="accountSearchInput" class="search-input" placeholder="Filter accounts or backlogs" />
                 <button type="button" id="addAccountButton">Add account</button>
               </div>
             </div>
             <div id="accountsList" class="admin-list"></div>
-          </div>
-        </div>
-      </div>
-
-      <div id="backlogsPanel" class="admin-panel hidden">
-        <div class="admin-column">
-          <div class="card panel stack">
-            <div class="list-head">
-              <div>
-                <div class="section-label">Active</div>
-                <h2 style="margin:4px 0 0;">Linked backlogs</h2>
-              </div>
-              <div class="list-toolbar">
-                <input id="backlogSearchInput" class="search-input" placeholder="Filter backlogs" />
-                <button type="button" id="addBacklogButton">Add backlog</button>
-              </div>
-            </div>
-            <div id="backlogsList" class="admin-list"></div>
           </div>
         </div>
       </div>
@@ -1215,10 +1407,10 @@ function renderAdminPage(): string {
             <h2 id="accountModalTitle" class="section-title">Connect a Notion workspace</h2>
             <p id="accountModalCopy" class="section-copy">Paste a Notion API key. zo-backlog will detect the workspace name from Notion automatically.</p>
           </div>
-          <button type="button" id="accountModalClose" class="secondary" data-close-account-modal="true">Close</button>
+          <button type="button" id="accountModalClose" class="secondary modal-close" data-close-account-modal="true">Close</button>
         </div>
         <div class="subtle-rule"></div>
-        <form id="accountForm" class="stack">
+        <form id="accountForm" class="stack modal-form">
           <input type="hidden" name="accountId" />
           <div class="field-grid">
             <label class="full-row">
@@ -1240,7 +1432,7 @@ function renderAdminPage(): string {
               <span class="help-text">Click Show to reveal the saved key. Paste a new key only when creating or rotating access.</span>
             </label>
           </div>
-          <div class="toolbar">
+          <div class="toolbar modal-actions">
             <button type="submit" id="accountSubmitButton">Save account</button>
             <button type="button" id="accountCancel" class="secondary">Cancel</button>
           </div>
@@ -1255,110 +1447,55 @@ function renderAdminPage(): string {
           <div class="composer-head">
             <div class="section-label">Backlogs</div>
             <h2 id="backlogModalTitle" class="section-title">Register a routed backlog</h2>
-            <p id="backlogModalCopy" class="section-copy">Define the backlog key, link it to an account, and keep the Notion field mapping close to the source so Notion stays predictable.</p>
+            <p id="backlogModalCopy" class="section-copy">Paste the Notion data source ID. zo-backlog will pull the backlog name from Notion.</p>
           </div>
-          <button type="button" id="backlogModalClose" class="secondary" data-close-backlog-modal="true">Close</button>
+          <button type="button" id="backlogModalClose" class="secondary modal-close" data-close-backlog-modal="true">Close</button>
         </div>
         <div class="subtle-rule"></div>
-        <form id="backlogForm" class="stack">
+        <form id="backlogForm" class="stack modal-form">
           <input type="hidden" name="backlogId" />
+          <input type="hidden" name="notionAccountId" id="backlogAccountInput" />
           <div class="field-grid">
-            <label>
-              Backlog key
-              <input name="key" placeholder="team_ops" required />
-            </label>
-            <label>
-              Backlog label
-              <input name="label" placeholder="Ops Team" required />
-            </label>
-          </div>
-          <div class="field-grid">
-            <label>
-              Linked account
-              <select name="notionAccountId" id="backlogAccountSelect"></select>
-            </label>
-            <label>
-              Notion data source id
-              <input name="notionDataSourceId" placeholder="Data source id" required />
+            <label class="full-row">
+              Notion data source ID
+              <input name="notionDataSourceId" placeholder="Paste the Notion data source ID" required />
+              <span class="help-text">The backlog name is detected from Notion automatically.</span>
             </label>
           </div>
           <label class="inline-toggle">
             <input type="checkbox" name="isDefault" />
             <span>Make this the default backlog</span>
           </label>
-          <details>
-            <summary>Advanced Notion mapping</summary>
-            <div class="stack" style="margin-top:12px;">
-              <div class="field-grid">
-                <label>
-                  Title property
-                  <input name="propertyTitle" placeholder="Name" />
-                </label>
-                <label>
-                  Description property
-                  <input name="propertyDescription" placeholder="Description" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Additional remarks property
-                  <input name="propertyAdditionalRemarks" placeholder="Additional Remarks" />
-                </label>
-                <label>
-                  Status property
-                  <input name="propertyStatus" placeholder="Status" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Priority property
-                  <input name="propertyPriority" placeholder="Priority" />
-                </label>
-                <div></div>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Todo status label
-                  <input name="statusTodo" placeholder="Todo" />
-                </label>
-                <label>
-                  Doing status label
-                  <input name="statusDoing" placeholder="Doing" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Blocked status label
-                  <input name="statusBlocked" placeholder="Blocked" />
-                </label>
-                <label>
-                  Done status label
-                  <input name="statusDone" placeholder="Done" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Priority 1 label
-                  <input name="priority1" placeholder="1" />
-                </label>
-                <label>
-                  Priority 2 label
-                  <input name="priority2" placeholder="2" />
-                </label>
-              </div>
-              <div class="field-grid">
-                <label>
-                  Priority 3 label
-                  <input name="priority3" placeholder="3" />
-                </label>
-                <label>
-                  Priority 4 label
-                  <input name="priority4" placeholder="4" />
-                </label>
-              </div>
+          <details class="mapping-details">
+            <summary>
+              <span class="mapping-summary-title">Custom columns <span class="mapping-optional">Optional</span></span>
+              <span class="mapping-hint">Defaults work for most setups</span>
+            </summary>
+            <p class="details-copy">Optional. Only change these if your Notion database columns use different names.</p>
+            <div class="mapping-grid">
+              <label class="mapping-field">
+                <span>Task name</span>
+                <input name="propertyTitle" placeholder="Name" />
+              </label>
+              <label class="mapping-field">
+                <span>Description</span>
+                <input name="propertyDescription" placeholder="Description" />
+              </label>
+              <label class="mapping-field">
+                <span>Remarks</span>
+                <input name="propertyAdditionalRemarks" placeholder="Additional Remarks" />
+              </label>
+              <label class="mapping-field">
+                <span>Status</span>
+                <input name="propertyStatus" placeholder="Status" />
+              </label>
+              <label class="mapping-field">
+                <span>Priority</span>
+                <input name="propertyPriority" placeholder="Priority" />
+              </label>
             </div>
           </details>
-          <div class="toolbar">
+          <div class="toolbar modal-actions">
             <button type="submit" id="backlogSubmitButton">Save backlog</button>
             <button type="button" id="backlogCancel" class="secondary">Cancel</button>
           </div>
@@ -1371,12 +1508,7 @@ function renderAdminPage(): string {
     const APP_BASE_PATH = ${JSON.stringify(env.appBasePath)};
     const adminNotice = document.getElementById('adminNotice');
     const statusToast = document.getElementById('statusToast');
-    const accountsTab = document.getElementById('accountsTab');
-    const backlogsTab = document.getElementById('backlogsTab');
-    const accountsPanel = document.getElementById('accountsPanel');
-    const backlogsPanel = document.getElementById('backlogsPanel');
     const addAccountButton = document.getElementById('addAccountButton');
-    const addBacklogButton = document.getElementById('addBacklogButton');
     const accountModal = document.getElementById('accountModal');
     const accountModalTitle = document.getElementById('accountModalTitle');
     const accountModalCopy = document.getElementById('accountModalCopy');
@@ -1391,12 +1523,9 @@ function renderAdminPage(): string {
     const accountForm = document.getElementById('accountForm');
     const backlogForm = document.getElementById('backlogForm');
     const accountsList = document.getElementById('accountsList');
-    const backlogsList = document.getElementById('backlogsList');
     const accountSearchInput = document.getElementById('accountSearchInput');
-    const backlogSearchInput = document.getElementById('backlogSearchInput');
     const accountCancel = document.getElementById('accountCancel');
     const backlogCancel = document.getElementById('backlogCancel');
-    const backlogAccountSelect = document.getElementById('backlogAccountSelect');
     const accountTokenInput = accountForm.elements.notionToken;
 
     let adminState = {
@@ -1475,19 +1604,6 @@ function renderAdminPage(): string {
       }
     }
 
-    function setActiveTab(tab) {
-      const showAccounts = tab === 'accounts';
-      if (!showAccounts) {
-        closeAccountModal(false);
-      } else {
-        closeBacklogModal(false);
-      }
-      accountsTab.classList.toggle('active', showAccounts);
-      backlogsTab.classList.toggle('active', !showAccounts);
-      accountsPanel.classList.toggle('hidden', !showAccounts);
-      backlogsPanel.classList.toggle('hidden', showAccounts);
-    }
-
     function appPath(path) {
       if (!APP_BASE_PATH) return path;
       return path === '/' ? APP_BASE_PATH : APP_BASE_PATH + path;
@@ -1509,19 +1625,6 @@ function renderAdminPage(): string {
       return data;
     }
 
-    function populateAccountSelect() {
-      if (!adminState.accounts.length) {
-        backlogAccountSelect.innerHTML = '<option value="">Add an account first</option>';
-        backlogAccountSelect.disabled = true;
-        return;
-      }
-
-      backlogAccountSelect.disabled = false;
-      backlogAccountSelect.innerHTML = adminState.accounts.map((account) => \`
-        <option value="\${escapeHtml(account.id)}">\${escapeHtml(account.label)}</option>
-      \`).join('');
-    }
-
     function resetAccountForm() {
       accountForm.reset();
       accountForm.elements.accountId.value = '';
@@ -1540,32 +1643,31 @@ function renderAdminPage(): string {
         backlogForm.elements.propertyAdditionalRemarks.value = adminState.defaults.notionProperties.additionalRemarks;
         backlogForm.elements.propertyStatus.value = adminState.defaults.notionProperties.status;
         backlogForm.elements.propertyPriority.value = adminState.defaults.notionProperties.priority;
-        backlogForm.elements.statusTodo.value = adminState.defaults.notionStatusNames.todo;
-        backlogForm.elements.statusDoing.value = adminState.defaults.notionStatusNames.doing;
-        backlogForm.elements.statusBlocked.value = adminState.defaults.notionStatusNames.blocked;
-        backlogForm.elements.statusDone.value = adminState.defaults.notionStatusNames.done;
-        backlogForm.elements.priority1.value = adminState.defaults.notionPriorityNames['1'];
-        backlogForm.elements.priority2.value = adminState.defaults.notionPriorityNames['2'];
-        backlogForm.elements.priority3.value = adminState.defaults.notionPriorityNames['3'];
-        backlogForm.elements.priority4.value = adminState.defaults.notionPriorityNames['4'];
       }
       if (adminState.accounts.length) {
         backlogForm.elements.notionAccountId.value = adminState.accounts[0].id;
       }
       backlogModalTitle.textContent = 'Register a routed backlog';
-      backlogModalCopy.textContent = 'Define the backlog key, link it to an account, and keep the Notion field mapping close to the source so Notion stays predictable.';
+      backlogModalCopy.textContent = 'Paste the Notion data source ID. zo-backlog will pull the backlog name from Notion.';
       setReadySubmitLabel(backlogSubmitButton, 'Save backlog');
     }
 
     function renderAccounts() {
       const query = accountSearchInput.value.trim().toLowerCase();
       const accounts = adminState.accounts.filter((account) => {
+        const linkedBacklogs = adminState.backlogs.filter((backlog) => backlog.notionAccountId === account.id);
         if (!query) return true;
         const haystack = [
           account.label,
           account.workspaceName,
           account.notionVersion,
           account.lastValidationMessage,
+          ...linkedBacklogs.flatMap((backlog) => [
+            backlog.label,
+            backlog.key,
+            backlog.notionDataSourceId,
+            backlog.lastValidationMessage,
+          ]),
         ].filter(Boolean).join(' ').toLowerCase();
         return haystack.includes(query);
       });
@@ -1579,6 +1681,27 @@ function renderAdminPage(): string {
 
       accountsList.innerHTML = accounts.map((account) => {
         const integrationName = integrationNameFromMessage(account.lastValidationMessage);
+        const linkedBacklogs = adminState.backlogs.filter((backlog) => backlog.notionAccountId === account.id);
+        const nestedBacklogs = linkedBacklogs.length
+          ? linkedBacklogs.map((backlog) => \`
+              <article class="nested-backlog" data-entity="backlog" data-id="\${escapeHtml(backlog.id)}">
+                <div class="nested-backlog-main">
+                  <h4 class="nested-backlog-title">\${escapeHtml(backlog.label)}</h4>
+                  <div class="entity-meta">
+                    \${backlog.isDefault ? '<span class="pill default">Default</span>' : ''}
+                    \${validationPill(backlog.lastValidationOk, 'Not tested yet')}
+                  </div>
+                </div>
+                <div class="nested-backlog-actions">
+                  <button type="button" class="secondary" data-action="edit-backlog">Edit</button>
+                  <button type="button" class="warning" data-action="test-backlog">Test</button>
+                  \${backlog.isDefault ? '' : '<button type="button" class="secondary" data-action="default-backlog">Set default</button>'}
+                  <button type="button" class="danger" data-action="delete-backlog">Delete</button>
+                </div>
+              </article>
+            \`).join('')
+          : '<div class="empty">No backlogs linked to this account yet.</div>';
+
         return \`
         <article class="card entity" data-entity="account" data-id="\${escapeHtml(account.id)}">
           <div class="entity-head">
@@ -1586,7 +1709,6 @@ function renderAdminPage(): string {
               <h3 class="entity-title">\${escapeHtml(account.label)}</h3>
               <div class="entity-meta">
                 <span class="pill neutral">Workspace: \${escapeHtml(account.workspaceName || 'Not detected')}</span>
-                <span class="pill neutral">\${escapeHtml(account.backlogCount)} backlog\${account.backlogCount === 1 ? '' : 's'}</span>
                 \${integrationName ? '<span class="pill neutral">Integration: ' + escapeHtml(integrationName) + '</span>' : ''}
               </div>
             </div>
@@ -1599,60 +1721,26 @@ function renderAdminPage(): string {
               </div>
             </div>
           </div>
+          <div class="nested-backlogs">
+            <div class="nested-head">
+              <div class="nested-title-row">
+                <p class="nested-title">Backlogs</p>
+                <span class="pill neutral">\${escapeHtml(linkedBacklogs.length)} linked</span>
+              </div>
+              <button type="button" class="secondary" data-action="add-backlog" data-account-id="\${escapeHtml(account.id)}">Add backlog</button>
+            </div>
+            <div class="nested-backlog-list">
+              \${nestedBacklogs}
+            </div>
+          </div>
         </article>
       \`;
       }).join('');
     }
 
-    function renderBacklogs() {
-      const query = backlogSearchInput.value.trim().toLowerCase();
-      const backlogs = adminState.backlogs.filter((backlog) => {
-        if (!query) return true;
-        const haystack = [
-          backlog.label,
-          backlog.key,
-          backlog.notionAccountLabel,
-          backlog.notionDataSourceId,
-          backlog.lastValidationMessage,
-        ].filter(Boolean).join(' ').toLowerCase();
-        return haystack.includes(query);
-      });
-
-      if (!backlogs.length) {
-        backlogsList.innerHTML = query
-          ? '<div class="empty">No backlogs match this filter.</div>'
-          : '<div class="empty">No backlogs yet. Use the Add backlog button after connecting an account.</div>';
-        return;
-      }
-
-      backlogsList.innerHTML = backlogs.map((backlog) => \`
-        <article class="card entity" data-entity="backlog" data-id="\${escapeHtml(backlog.id)}">
-          <div class="entity-head">
-            <div>
-              <h3 class="entity-title">\${escapeHtml(backlog.label)}</h3>
-              <div class="entity-meta">
-                <span class="pill neutral">Key \${escapeHtml(backlog.key)}</span>
-                <span class="pill neutral">Account \${escapeHtml(backlog.notionAccountLabel)}</span>
-                \${backlog.isDefault ? '<span class="pill default">Default</span>' : ''}
-                \${validationPill(backlog.lastValidationOk, 'Not tested yet')}
-              </div>
-            </div>
-            <div class="entity-actions">
-              <button type="button" class="secondary" data-action="edit-backlog">Edit</button>
-              <button type="button" class="warning" data-action="test-backlog">Test</button>
-              \${backlog.isDefault ? '' : '<button type="button" class="secondary" data-action="default-backlog">Set default</button>'}
-              <button type="button" class="danger" data-action="delete-backlog">Delete</button>
-            </div>
-          </div>
-        </article>
-      \`).join('');
-    }
-
     async function loadState(resetForms = false) {
       adminState = await request('/api/admin/state');
-      populateAccountSelect();
       renderAccounts();
-      renderBacklogs();
       if (resetForms) {
         resetAccountForm();
         resetBacklogForm();
@@ -1690,7 +1778,6 @@ function renderAdminPage(): string {
     }
 
     function fillAccountForm(account) {
-      setActiveTab('accounts');
       resetAccountForm();
       accountForm.elements.accountId.value = account.id;
       accountForm.elements.label.value = account.label;
@@ -1702,11 +1789,8 @@ function renderAdminPage(): string {
     }
 
     function fillBacklogForm(backlog) {
-      setActiveTab('backlogs');
       resetBacklogForm();
       backlogForm.elements.backlogId.value = backlog.id;
-      backlogForm.elements.key.value = backlog.key;
-      backlogForm.elements.label.value = backlog.label;
       backlogForm.elements.notionAccountId.value = backlog.notionAccountId;
       backlogForm.elements.notionDataSourceId.value = backlog.notionDataSourceId;
       backlogForm.elements.isDefault.checked = Boolean(backlog.isDefault);
@@ -1715,46 +1799,19 @@ function renderAdminPage(): string {
       backlogForm.elements.propertyAdditionalRemarks.value = backlog.notionProperties.additionalRemarks;
       backlogForm.elements.propertyStatus.value = backlog.notionProperties.status;
       backlogForm.elements.propertyPriority.value = backlog.notionProperties.priority;
-      backlogForm.elements.statusTodo.value = backlog.notionStatusNames.todo;
-      backlogForm.elements.statusDoing.value = backlog.notionStatusNames.doing;
-      backlogForm.elements.statusBlocked.value = backlog.notionStatusNames.blocked;
-      backlogForm.elements.statusDone.value = backlog.notionStatusNames.done;
-      backlogForm.elements.priority1.value = backlog.notionPriorityNames['1'];
-      backlogForm.elements.priority2.value = backlog.notionPriorityNames['2'];
-      backlogForm.elements.priority3.value = backlog.notionPriorityNames['3'];
-      backlogForm.elements.priority4.value = backlog.notionPriorityNames['4'];
       backlogModalTitle.textContent = 'Edit backlog routing';
-      backlogModalCopy.textContent = 'Update labels, data source mapping, default selection, or any of the advanced property names used for this backlog.';
+      backlogModalCopy.textContent = 'Update the Notion data source or advanced mapping. Name stays synced from Notion.';
       setReadySubmitLabel(backlogSubmitButton, 'Save changes');
       openBacklogModal();
     }
-
-    accountsTab.addEventListener('click', () => {
-      setActiveTab('accounts');
-    });
-
-    backlogsTab.addEventListener('click', () => {
-      setActiveTab('backlogs');
-    });
 
     accountSearchInput.addEventListener('input', () => {
       renderAccounts();
     });
 
-    backlogSearchInput.addEventListener('input', () => {
-      renderBacklogs();
-    });
-
     addAccountButton.addEventListener('click', () => {
-      setActiveTab('accounts');
       resetAccountForm();
       openAccountModal();
-    });
-
-    addBacklogButton.addEventListener('click', () => {
-      setActiveTab('backlogs');
-      resetBacklogForm();
-      openBacklogModal();
     });
 
     accountTokenToggle.addEventListener('click', async () => {
@@ -1858,8 +1915,6 @@ function renderAdminPage(): string {
       const formData = new FormData(backlogForm);
       const backlogId = formData.get('backlogId');
       const payload = {
-        key: formData.get('key'),
-        label: formData.get('label'),
         notionAccountId: formData.get('notionAccountId'),
         notionDataSourceId: formData.get('notionDataSourceId'),
         isDefault: formData.get('isDefault') === 'on',
@@ -1868,14 +1923,6 @@ function renderAdminPage(): string {
         propertyAdditionalRemarks: formData.get('propertyAdditionalRemarks'),
         propertyStatus: formData.get('propertyStatus'),
         propertyPriority: formData.get('propertyPriority'),
-        statusTodo: formData.get('statusTodo'),
-        statusDoing: formData.get('statusDoing'),
-        statusBlocked: formData.get('statusBlocked'),
-        statusDone: formData.get('statusDone'),
-        priority1: formData.get('priority1'),
-        priority2: formData.get('priority2'),
-        priority3: formData.get('priority3'),
-        priority4: formData.get('priority4'),
       };
 
       try {
@@ -1906,6 +1953,70 @@ function renderAdminPage(): string {
     accountsList.addEventListener('click', async (event) => {
       const button = event.target.closest('button');
       if (!button) return;
+
+      if (button.dataset.action === 'add-backlog') {
+        const accountId = button.dataset.accountId;
+        resetBacklogForm();
+        if (accountId) {
+          backlogForm.elements.notionAccountId.value = accountId;
+        }
+        openBacklogModal();
+        return;
+      }
+
+      const backlogCard = button.closest('[data-entity="backlog"]');
+      if (backlogCard) {
+        const id = backlogCard.dataset.id;
+        if (!id) return;
+
+        const backlog = adminState.backlogs.find((entry) => entry.id === id);
+        if (!backlog) return;
+
+        if (button.dataset.action === 'edit-backlog') {
+          fillBacklogForm(backlog);
+          return;
+        }
+
+        if (button.dataset.action === 'test-backlog') {
+          try {
+            setNotice('Testing backlog…');
+            const result = await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/test', {
+              method: 'POST',
+            });
+            await loadState(false);
+            setNotice(result.message, !result.ok);
+          } catch (error) {
+            setNotice(error.message, true);
+          }
+          return;
+        }
+
+        if (button.dataset.action === 'default-backlog') {
+          try {
+            setNotice('Setting default backlog…');
+            await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/default', { method: 'POST' });
+            await loadState(false);
+            setNotice('Default backlog updated.');
+          } catch (error) {
+            setNotice(error.message, true);
+          }
+          return;
+        }
+
+        if (button.dataset.action === 'delete-backlog') {
+          if (!confirm('Delete this linked backlog?')) return;
+          try {
+            setNotice('Deleting backlog…');
+            await request('/api/admin/backlogs/' + encodeURIComponent(id), { method: 'DELETE' });
+            await loadState(true);
+            setNotice('Backlog deleted.');
+          } catch (error) {
+            setNotice(error.message, true);
+          }
+        }
+        return;
+      }
+
       const card = button.closest('[data-entity="account"]');
       const id = card?.dataset.id;
       if (!id) return;
@@ -1944,62 +2055,6 @@ function renderAdminPage(): string {
         }
       }
     });
-
-    backlogsList.addEventListener('click', async (event) => {
-      const button = event.target.closest('button');
-      if (!button) return;
-      const card = button.closest('[data-entity="backlog"]');
-      const id = card?.dataset.id;
-      if (!id) return;
-
-      const backlog = adminState.backlogs.find((entry) => entry.id === id);
-      if (!backlog) return;
-
-      if (button.dataset.action === 'edit-backlog') {
-        fillBacklogForm(backlog);
-        return;
-      }
-
-      if (button.dataset.action === 'test-backlog') {
-        try {
-          setNotice('Testing backlog…');
-          const result = await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/test', {
-            method: 'POST',
-          });
-          await loadState(false);
-          setNotice(result.message, !result.ok);
-        } catch (error) {
-          setNotice(error.message, true);
-        }
-        return;
-      }
-
-      if (button.dataset.action === 'default-backlog') {
-        try {
-          setNotice('Setting default backlog…');
-          await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/default', { method: 'POST' });
-          await loadState(false);
-          setNotice('Default backlog updated.');
-        } catch (error) {
-          setNotice(error.message, true);
-        }
-        return;
-      }
-
-      if (button.dataset.action === 'delete-backlog') {
-        if (!confirm('Delete this linked backlog?')) return;
-        try {
-          setNotice('Deleting backlog…');
-          await request('/api/admin/backlogs/' + encodeURIComponent(id), { method: 'DELETE' });
-          await loadState(true);
-          setNotice('Backlog deleted.');
-        } catch (error) {
-          setNotice(error.message, true);
-        }
-      }
-    });
-
-    setActiveTab('accounts');
 
     loadState(true).catch((error) => {
       setNotice(error.message, true);
