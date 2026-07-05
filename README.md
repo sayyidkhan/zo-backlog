@@ -16,7 +16,7 @@ Instead:
 - Turso stores:
   - encrypted Notion account credentials
   - linked backlog definitions
-  - default backlog flag
+  - active backlog selection
   - per-backlog Notion mapping labels
   - validation status for accounts/backlogs
 - Notion stores:
@@ -67,7 +67,7 @@ The intended architecture is:
 - `POST /api/admin/backlogs`
 - `PATCH /api/admin/backlogs/:id`
 - `DELETE /api/admin/backlogs/:id`
-- `POST /api/admin/backlogs/:id/default`
+- `POST /api/admin/backlogs/:id/active`
 - `POST /api/admin/backlogs/:id/test`
 
 ## Environment
@@ -127,12 +127,15 @@ bun run check
 
 ## Notion expectations
 
-Each linked Notion data source is expected to expose these logical fields:
+Each linked Notion data source must expose a title field:
 
 - title
+
+These fields are optional. When present, `zo-backlog` uses them for richer backlog routing and review:
+
 - description
 - additional remarks
 - status
 - priority
 
-The exact property names and option labels can be set per backlog. The app uses the Notion page id as the backlog item id, and Notion `created_time` / `last_edited_time` as timestamps.
+The exact property names and option labels can be set per backlog. If optional columns are missing, items default to `todo` status, priority `2`, and no description or remarks. The app uses the Notion page id as the backlog item id, and Notion `created_time` / `last_edited_time` as timestamps.

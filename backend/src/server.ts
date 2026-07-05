@@ -1090,6 +1090,21 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       padding: 10px 12px;
       font-size: 0.9rem;
     }
+    .entity-details {
+      display: grid;
+      gap: 16px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    .entity-details[hidden] {
+      display: none;
+    }
+    .entity-account-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+    }
     .entity-body {
       display: grid;
       gap: 10px;
@@ -1120,6 +1135,24 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       font-size: 0.94rem;
       font-weight: 700;
       letter-spacing: -0.01em;
+    }
+    .entity-head .collapse-toggle {
+      padding: 9px 12px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .collapse-toggle {
+      color: #cbd5e1;
+    }
+    .collapse-toggle::before {
+      content: "▾";
+      display: inline-block;
+      margin-right: 6px;
+      transform: rotate(0deg);
+      transition: transform 140ms ease;
+    }
+    .collapse-toggle[aria-expanded="false"]::before {
+      transform: rotate(-90deg);
     }
     .nested-backlog-list {
       display: grid;
@@ -1186,7 +1219,7 @@ function sharedStyles(activePage: "intro" | "admin"): string {
     .pill.ok { color: #86efac; }
     .pill.error { color: #fca5a5; }
     .pill.neutral { color: var(--muted); }
-    .pill.default { color: #99f6e4; }
+    .pill.active { color: #99f6e4; }
     .empty {
       padding: 18px;
       border: 1px dashed var(--line);
@@ -1447,7 +1480,7 @@ function renderAdminPage(): string {
           <div class="composer-head">
             <div class="section-label">Backlogs</div>
             <h2 id="backlogModalTitle" class="section-title">Register a routed backlog</h2>
-            <p id="backlogModalCopy" class="section-copy">Paste the Notion data source ID. zo-backlog will pull the backlog name from Notion.</p>
+            <p id="backlogModalCopy" class="section-copy">Paste the Notion data source ID, not the page URL ID. zo-backlog will pull the backlog name from Notion.</p>
           </div>
           <button type="button" id="backlogModalClose" class="secondary modal-close" data-close-backlog-modal="true">Close</button>
         </div>
@@ -1462,10 +1495,6 @@ function renderAdminPage(): string {
               <span class="help-text">The backlog name is detected from Notion automatically.</span>
             </label>
           </div>
-          <label class="inline-toggle">
-            <input type="checkbox" name="isDefault" />
-            <span>Make this the default backlog</span>
-          </label>
           <details class="mapping-details">
             <summary>
               <span class="mapping-summary-title">Custom columns <span class="mapping-optional">Optional</span></span>
@@ -1533,6 +1562,7 @@ function renderAdminPage(): string {
       accounts: [],
       backlogs: [],
     };
+    const collapsedAccountIds = new Set();
     let noticeTimer = null;
 
     function escapeHtml(value) {
@@ -1648,7 +1678,7 @@ function renderAdminPage(): string {
         backlogForm.elements.notionAccountId.value = adminState.accounts[0].id;
       }
       backlogModalTitle.textContent = 'Register a routed backlog';
-      backlogModalCopy.textContent = 'Paste the Notion data source ID. zo-backlog will pull the backlog name from Notion.';
+      backlogModalCopy.textContent = 'Paste the Notion data source ID, not the page URL ID. zo-backlog will pull the backlog name from Notion.';
       setReadySubmitLabel(backlogSubmitButton, 'Save backlog');
     }
 
@@ -1682,20 +1712,22 @@ function renderAdminPage(): string {
       accountsList.innerHTML = accounts.map((account) => {
         const integrationName = integrationNameFromMessage(account.lastValidationMessage);
         const linkedBacklogs = adminState.backlogs.filter((backlog) => backlog.notionAccountId === account.id);
+        const isCollapsed = !query && collapsedAccountIds.has(account.id);
+        const accountPanelId = 'account-details-' + account.id;
         const nestedBacklogs = linkedBacklogs.length
           ? linkedBacklogs.map((backlog) => \`
               <article class="nested-backlog" data-entity="backlog" data-id="\${escapeHtml(backlog.id)}">
                 <div class="nested-backlog-main">
                   <h4 class="nested-backlog-title">\${escapeHtml(backlog.label)}</h4>
                   <div class="entity-meta">
-                    \${backlog.isDefault ? '<span class="pill default">Default</span>' : ''}
+                    \${backlog.isActive ? '<span class="pill active">Active</span>' : ''}
                     \${validationPill(backlog.lastValidationOk, 'Not tested yet')}
                   </div>
                 </div>
                 <div class="nested-backlog-actions">
                   <button type="button" class="secondary" data-action="edit-backlog">Edit</button>
                   <button type="button" class="warning" data-action="test-backlog">Test</button>
-                  \${backlog.isDefault ? '' : '<button type="button" class="secondary" data-action="default-backlog">Set default</button>'}
+                  \${backlog.isActive ? '' : '<button type="button" class="secondary" data-action="active-backlog">Make active</button>'}
                   <button type="button" class="danger" data-action="delete-backlog">Delete</button>
                 </div>
               </article>
@@ -1708,29 +1740,41 @@ function renderAdminPage(): string {
             <div>
               <h3 class="entity-title">\${escapeHtml(account.label)}</h3>
               <div class="entity-meta">
+                <span class="pill neutral">\${escapeHtml(linkedBacklogs.length)} linked</span>
+                \${validationPill(account.lastValidationOk, 'Not tested yet')}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="secondary collapse-toggle"
+              data-action="toggle-account"
+              aria-expanded="\${isCollapsed ? 'false' : 'true'}"
+              aria-controls="\${escapeHtml(accountPanelId)}"
+            >\${isCollapsed ? 'Open account' : 'Collapse account'}</button>
+          </div>
+          <div id="\${escapeHtml(accountPanelId)}" class="entity-details" \${isCollapsed ? 'hidden' : ''}>
+            <div class="entity-account-row">
+              <div class="entity-meta">
                 <span class="pill neutral">Workspace: \${escapeHtml(account.workspaceName || 'Not detected')}</span>
                 \${integrationName ? '<span class="pill neutral">Integration: ' + escapeHtml(integrationName) + '</span>' : ''}
               </div>
-            </div>
-            <div class="entity-side">
-              <div class="entity-status">\${validationPill(account.lastValidationOk, 'Not tested yet')}</div>
               <div class="entity-actions">
                 <button type="button" class="secondary" data-action="edit-account">Edit</button>
                 <button type="button" class="warning" data-action="test-account">Test</button>
                 <button type="button" class="danger" data-action="delete-account">Delete</button>
               </div>
             </div>
-          </div>
-          <div class="nested-backlogs">
-            <div class="nested-head">
-              <div class="nested-title-row">
-                <p class="nested-title">Backlogs</p>
-                <span class="pill neutral">\${escapeHtml(linkedBacklogs.length)} linked</span>
+            <div class="nested-backlogs">
+              <div class="nested-head">
+                <div class="nested-title-row">
+                  <p class="nested-title">Backlogs</p>
+                  <span class="pill neutral">\${escapeHtml(linkedBacklogs.length)} linked</span>
+                </div>
+                <button type="button" class="secondary" data-action="add-backlog" data-account-id="\${escapeHtml(account.id)}">Add backlog</button>
               </div>
-              <button type="button" class="secondary" data-action="add-backlog" data-account-id="\${escapeHtml(account.id)}">Add backlog</button>
-            </div>
-            <div class="nested-backlog-list">
-              \${nestedBacklogs}
+              <div class="nested-backlog-list">
+                \${nestedBacklogs}
+              </div>
             </div>
           </div>
         </article>
@@ -1793,7 +1837,6 @@ function renderAdminPage(): string {
       backlogForm.elements.backlogId.value = backlog.id;
       backlogForm.elements.notionAccountId.value = backlog.notionAccountId;
       backlogForm.elements.notionDataSourceId.value = backlog.notionDataSourceId;
-      backlogForm.elements.isDefault.checked = Boolean(backlog.isDefault);
       backlogForm.elements.propertyTitle.value = backlog.notionProperties.title;
       backlogForm.elements.propertyDescription.value = backlog.notionProperties.description;
       backlogForm.elements.propertyAdditionalRemarks.value = backlog.notionProperties.additionalRemarks;
@@ -1917,7 +1960,6 @@ function renderAdminPage(): string {
       const payload = {
         notionAccountId: formData.get('notionAccountId'),
         notionDataSourceId: formData.get('notionDataSourceId'),
-        isDefault: formData.get('isDefault') === 'on',
         propertyTitle: formData.get('propertyTitle'),
         propertyDescription: formData.get('propertyDescription'),
         propertyAdditionalRemarks: formData.get('propertyAdditionalRemarks'),
@@ -1953,6 +1995,19 @@ function renderAdminPage(): string {
     accountsList.addEventListener('click', async (event) => {
       const button = event.target.closest('button');
       if (!button) return;
+
+      if (button.dataset.action === 'toggle-account') {
+        const card = button.closest('[data-entity="account"]');
+        const accountId = card?.dataset.id;
+        if (!accountId) return;
+        if (collapsedAccountIds.has(accountId)) {
+          collapsedAccountIds.delete(accountId);
+        } else {
+          collapsedAccountIds.add(accountId);
+        }
+        renderAccounts();
+        return;
+      }
 
       if (button.dataset.action === 'add-backlog') {
         const accountId = button.dataset.accountId;
@@ -1991,12 +2046,12 @@ function renderAdminPage(): string {
           return;
         }
 
-        if (button.dataset.action === 'default-backlog') {
+        if (button.dataset.action === 'active-backlog') {
           try {
-            setNotice('Setting default backlog…');
-            await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/default', { method: 'POST' });
+            setNotice('Setting active backlog…');
+            await request('/api/admin/backlogs/' + encodeURIComponent(id) + '/active', { method: 'POST' });
             await loadState(false);
-            setNotice('Default backlog updated.');
+            setNotice('Active backlog updated.');
           } catch (error) {
             setNotice(error.message, true);
           }
@@ -2102,7 +2157,7 @@ app.get(appPath("/health"), async (c) => {
     ok: true,
     service: "zo-backlog",
     backlogCount: overview.backlogs.length,
-    defaultBacklogKey: overview.defaultBacklogKey,
+    activeBacklogKey: overview.activeBacklogKey,
   });
 });
 
@@ -2234,7 +2289,7 @@ app.get(appPath("/api/tool"), async (c) => {
     description: "Private backlog service for review plus admin-managed Notion account and backlog registry.",
     actions: ["review", "summary", "list", "get", "create", "update", "delete"],
     backlogSelection: {
-      defaultBacklogKey: overview.defaultBacklogKey,
+      activeBacklogKey: overview.activeBacklogKey,
       backlogs: overview.backlogs,
       queryParam: "backlog",
       bodyField: "backlog",
@@ -2428,9 +2483,9 @@ app.delete(appPath("/api/admin/backlogs/:id"), async (c) => {
   }
 });
 
-app.post(appPath("/api/admin/backlogs/:id/default"), async (c) => {
+app.post(appPath("/api/admin/backlogs/:id/active"), async (c) => {
   try {
-    return c.json(await registry.setDefaultBacklog(c.req.param("id")!));
+    return c.json(await registry.setActiveBacklog(c.req.param("id")!));
   } catch (error) {
     return jsonError(c, error);
   }

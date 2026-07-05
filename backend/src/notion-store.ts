@@ -128,7 +128,7 @@ export class NotionBacklogStore {
         sorts: [{ timestamp: "last_edited_time", direction: "descending" }],
       };
 
-      if (status) {
+      if (status && this.statusProperty) {
         body.filter = this.buildStatusFilter(status);
       }
 
@@ -149,7 +149,10 @@ export class NotionBacklogStore {
         if (!page || page.in_trash || page.archived) {
           continue;
         }
-        items.push(this.pageToItem(page));
+        const item = this.pageToItem(page);
+        if (!status || item.status === status) {
+          items.push(item);
+        }
       }
 
       cursor = response.has_more ? response.next_cursor ?? null : null;
@@ -208,6 +211,44 @@ export class NotionBacklogStore {
       return { error: "invalid status", statusCode: 400 };
     }
 
+    const properties: Record<string, unknown> = {
+      [this.requireProperty(this.titleProperty).name]: { title: this.asRichText(title) },
+    };
+
+    if (description) {
+      if (!this.descriptionProperty) {
+        return { error: "Notion data source has no description column", statusCode: 400 };
+      }
+      properties[this.descriptionProperty.name] = { rich_text: this.asRichText(description) };
+    }
+
+    if (additionalRemarks) {
+      if (!this.additionalRemarksProperty) {
+        return { error: "Notion data source has no additional remarks column", statusCode: 400 };
+      }
+      properties[this.additionalRemarksProperty.name] = {
+        rich_text: this.asRichText(additionalRemarks),
+      };
+    }
+
+    if (status !== "todo") {
+      if (!this.statusProperty) {
+        return { error: "Notion data source has no status column", statusCode: 400 };
+      }
+      properties[this.statusProperty.name] = this.toStatusWriteValue(status);
+    } else if (this.statusProperty) {
+      properties[this.statusProperty.name] = this.toStatusWriteValue(status);
+    }
+
+    if (priority !== 2) {
+      if (!this.priorityProperty) {
+        return { error: "Notion data source has no priority column", statusCode: 400 };
+      }
+      properties[this.priorityProperty.name] = this.toPriorityWriteValue(priority);
+    } else if (this.priorityProperty) {
+      properties[this.priorityProperty.name] = this.toPriorityWriteValue(priority);
+    }
+
     const page = await this.request<NotionPage>("/pages", {
       method: "POST",
       body: JSON.stringify({
@@ -215,15 +256,7 @@ export class NotionBacklogStore {
           type: "data_source_id",
           data_source_id: this.env.notionDataSourceId,
         },
-        properties: {
-          [this.requireProperty(this.titleProperty).name]: { title: this.asRichText(title) },
-          [this.requireProperty(this.descriptionProperty).name]: { rich_text: this.asRichText(description) },
-          [this.requireProperty(this.additionalRemarksProperty).name]: {
-            rich_text: this.asRichText(additionalRemarks),
-          },
-          [this.requireProperty(this.statusProperty).name]: this.toStatusWriteValue(status),
-          [this.requireProperty(this.priorityProperty).name]: this.toPriorityWriteValue(priority),
-        },
+        properties,
       }),
     });
 
@@ -254,17 +287,29 @@ export class NotionBacklogStore {
     }
 
     if (body.description === null) {
-      properties[this.requireProperty(this.descriptionProperty).name] = { rich_text: [] };
+      if (!this.descriptionProperty) {
+        return { error: "Notion data source has no description column", statusCode: 400 };
+      }
+      properties[this.descriptionProperty.name] = { rich_text: [] };
     } else if (typeof body.description === "string") {
-      properties[this.requireProperty(this.descriptionProperty).name] = {
+      if (!this.descriptionProperty) {
+        return { error: "Notion data source has no description column", statusCode: 400 };
+      }
+      properties[this.descriptionProperty.name] = {
         rich_text: this.asRichText(body.description.trim()),
       };
     }
 
     if (body.additionalRemarks === null) {
-      properties[this.requireProperty(this.additionalRemarksProperty).name] = { rich_text: [] };
+      if (!this.additionalRemarksProperty) {
+        return { error: "Notion data source has no additional remarks column", statusCode: 400 };
+      }
+      properties[this.additionalRemarksProperty.name] = { rich_text: [] };
     } else if (typeof body.additionalRemarks === "string") {
-      properties[this.requireProperty(this.additionalRemarksProperty).name] = {
+      if (!this.additionalRemarksProperty) {
+        return { error: "Notion data source has no additional remarks column", statusCode: 400 };
+      }
+      properties[this.additionalRemarksProperty.name] = {
         rich_text: this.asRichText(body.additionalRemarks.trim()),
       };
     }
@@ -274,7 +319,10 @@ export class NotionBacklogStore {
       if (!isStatus(status)) {
         return { error: "invalid status", statusCode: 400 };
       }
-      properties[this.requireProperty(this.statusProperty).name] = this.toStatusWriteValue(status);
+      if (!this.statusProperty) {
+        return { error: "Notion data source has no status column", statusCode: 400 };
+      }
+      properties[this.statusProperty.name] = this.toStatusWriteValue(status);
     }
 
     if (body.priority !== undefined) {
@@ -282,7 +330,10 @@ export class NotionBacklogStore {
       if (priority == null) {
         return { error: "invalid priority", statusCode: 400 };
       }
-      properties[this.requireProperty(this.priorityProperty).name] = this.toPriorityWriteValue(priority);
+      if (!this.priorityProperty) {
+        return { error: "Notion data source has no priority column", statusCode: 400 };
+      }
+      properties[this.priorityProperty.name] = this.toPriorityWriteValue(priority);
     }
 
     if (Object.keys(properties).length === 0) {
@@ -330,22 +381,54 @@ export class NotionBacklogStore {
     }
 
     this.titleProperty = this.findRequiredProperty(properties, this.env.notionProperties.title, ["title"]);
-    this.descriptionProperty = this.findRequiredProperty(properties, this.env.notionProperties.description, [
+    this.descriptionProperty = this.findOptionalProperty(properties, this.env.notionProperties.description, [
       "rich_text",
     ]);
-    this.additionalRemarksProperty = this.findRequiredProperty(
+    this.additionalRemarksProperty = this.findOptionalProperty(
       properties,
       this.env.notionProperties.additionalRemarks,
       ["rich_text"]
     );
-    this.statusProperty = this.findRequiredProperty(properties, this.env.notionProperties.status, [
+    this.statusProperty = this.findOptionalProperty(properties, this.env.notionProperties.status, [
       "status",
       "select",
     ]);
-    this.priorityProperty = this.findRequiredProperty(properties, this.env.notionProperties.priority, [
+    this.priorityProperty = this.findOptionalProperty(properties, this.env.notionProperties.priority, [
       "number",
       "select",
     ]);
+  }
+
+  private findOptionalProperty(
+    properties: Record<string, PropertyDefinition>,
+    expectedName: string,
+    allowedTypes: PropertyKind[]
+  ): PropertyConfig | null {
+    const entry = Object.entries(properties).find(([key, value]) => {
+      if (!isRecord(value)) {
+        return false;
+      }
+
+      return key === expectedName || value.name === expectedName;
+    });
+
+    if (!entry) {
+      return null;
+    }
+
+    const [key, value] = entry;
+    const type = typeof value.type === "string" ? value.type : "";
+    if (!allowedTypes.includes(type as PropertyKind)) {
+      throw new Error(
+        `Notion property "${expectedName}" must be one of: ${allowedTypes.join(", ")}. Found: ${type || "unknown"}`
+      );
+    }
+
+    return {
+      key,
+      name: typeof value.name === "string" && value.name ? value.name : key,
+      type: type as PropertyKind,
+    };
   }
 
   private findRequiredProperty(
@@ -439,10 +522,12 @@ export class NotionBacklogStore {
     return {
       id,
       title: this.readTitle(properties, this.requireProperty(this.titleProperty)),
-      description: this.readRichText(properties, this.requireProperty(this.descriptionProperty)),
-      additionalRemarks: this.readRichText(properties, this.requireProperty(this.additionalRemarksProperty)),
-      status: this.readStatus(properties, this.requireProperty(this.statusProperty)),
-      priority: this.readPriority(properties, this.requireProperty(this.priorityProperty)),
+      description: this.descriptionProperty ? this.readRichText(properties, this.descriptionProperty) : null,
+      additionalRemarks: this.additionalRemarksProperty
+        ? this.readRichText(properties, this.additionalRemarksProperty)
+        : null,
+      status: this.statusProperty ? this.readStatus(properties, this.statusProperty) : "todo",
+      priority: this.priorityProperty ? this.readPriority(properties, this.priorityProperty) : 2,
       createdAt,
       updatedAt,
     };

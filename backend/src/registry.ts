@@ -44,7 +44,7 @@ export type AdminBacklog = {
   notionAccountId: string;
   notionAccountLabel: string;
   notionDataSourceId: string;
-  isDefault: boolean;
+  isActive: boolean;
   notionProperties: NotionPropertyNames;
   notionStatusNames: NotionStatusNames;
   notionPriorityNames: NotionPriorityNames;
@@ -59,7 +59,7 @@ export type ReviewBacklog = {
   id: string;
   key: string;
   label: string;
-  isDefault: boolean;
+  isActive: boolean;
 };
 
 export type RuntimeBacklogSelection = {
@@ -87,7 +87,7 @@ type BacklogRow = {
   label: string;
   notionAccountId: string;
   notionDataSourceId: string;
-  isDefault: boolean;
+  isActive: boolean;
   notionProperties: NotionPropertyNames;
   notionStatusNames: NotionStatusNames;
   notionPriorityNames: NotionPriorityNames;
@@ -235,7 +235,7 @@ function backlogConnectionMessage(label: string): string {
   return `Connected to ${label}.`;
 }
 
-function parseDefaultFlag(value: unknown): boolean {
+function parseActiveFlag(value: unknown): boolean {
   return value === true || value === "true" || value === 1 || value === "1";
 }
 
@@ -289,7 +289,7 @@ function backlogRowFromResult(row: RowRecord): BacklogRow {
     label: readString(row, "label"),
     notionAccountId: readString(row, "notion_account_id"),
     notionDataSourceId: readString(row, "notion_data_source_id"),
-    isDefault: readBoolean(row, "is_default"),
+    isActive: readBoolean(row, "is_default"),
     notionProperties: propertyNamesFromRow(row),
     notionStatusNames: statusNamesFromRow(row),
     notionPriorityNames: priorityNamesFromRow(row),
@@ -321,7 +321,7 @@ function reviewBacklogFromRow(row: RowRecord): ReviewBacklog {
     id: readString(row, "id"),
     key: readString(row, "key"),
     label: readString(row, "label"),
-    isDefault: readBoolean(row, "is_default"),
+    isActive: readBoolean(row, "is_default"),
   };
 }
 
@@ -333,7 +333,7 @@ function adminBacklogFromRow(row: RowRecord): AdminBacklog {
     notionAccountId: readString(row, "notion_account_id"),
     notionAccountLabel: readString(row, "account_label"),
     notionDataSourceId: readString(row, "notion_data_source_id"),
-    isDefault: readBoolean(row, "is_default"),
+    isActive: readBoolean(row, "is_default"),
     notionProperties: propertyNamesFromRow(row),
     notionStatusNames: statusNamesFromRow(row),
     notionPriorityNames: priorityNamesFromRow(row),
@@ -386,7 +386,7 @@ export class RegistryStore {
   async init(): Promise<void> {
     await ensureSchema(this.db);
     await this.bootstrapFromLegacyEnv();
-    await this.ensureDefaultBacklog();
+    await this.ensureActiveBacklog();
   }
 
   async getAdminState(): Promise<{
@@ -401,11 +401,11 @@ export class RegistryStore {
     };
   }
 
-  async getBacklogOverview(): Promise<{ defaultBacklogKey: string | null; backlogs: ReviewBacklog[] }> {
+  async getBacklogOverview(): Promise<{ activeBacklogKey: string | null; backlogs: ReviewBacklog[] }> {
     const backlogs = await this.listReviewBacklogs();
-    const defaultBacklog = backlogs.find((backlog) => backlog.isDefault) ?? null;
+    const activeBacklog = backlogs.find((backlog) => backlog.isActive) ?? null;
     return {
-      defaultBacklogKey: defaultBacklog?.key ?? null,
+      activeBacklogKey: activeBacklog?.key ?? null,
       backlogs,
     };
   }
@@ -596,12 +596,12 @@ export class RegistryStore {
     const key = normalizeOptionalText(input.key)
       ? backlogKeyFromInput({ key: input.key, label })
       : backlogKeyFromName(label);
-    const isDefault = parseDefaultFlag(input.isDefault);
+    const isActive = parseActiveFlag(input.isActive);
     const mappings = applyMappingDefaults(input, this.env.notionDefaults);
     const now = nowIso();
     const id = crypto.randomUUID();
 
-    if (isDefault) {
+    if (isActive) {
       await this.db.execute("update notion_backlogs set is_default = 0 where is_default = 1");
     }
 
@@ -620,7 +620,7 @@ export class RegistryStore {
           label,
           notionAccountId,
           notionDataSourceId,
-          isDefault ? 1 : 0,
+          isActive ? 1 : 0,
           mappings.notionProperties.title,
           mappings.notionProperties.description,
           mappings.notionProperties.additionalRemarks,
@@ -646,7 +646,7 @@ export class RegistryStore {
       throw error;
     }
 
-    await this.ensureDefaultBacklog();
+    await this.ensureActiveBacklog();
     return this.requireAdminBacklog(id);
   }
 
@@ -741,8 +741,8 @@ export class RegistryStore {
     if (input.priority3 !== undefined) args.push(mappings.notionPriorityNames[3]);
     if (input.priority4 !== undefined) args.push(mappings.notionPriorityNames[4]);
 
-    if (input.isDefault !== undefined) {
-      if (parseDefaultFlag(input.isDefault)) {
+    if (input.isActive !== undefined) {
+      if (parseActiveFlag(input.isActive)) {
         await this.db.execute({
           sql: "update notion_backlogs set is_default = 0 where is_default = 1 and id != ?",
           args: [id],
@@ -774,7 +774,7 @@ export class RegistryStore {
       throw error;
     }
 
-    await this.ensureDefaultBacklog();
+    await this.ensureActiveBacklog();
     return this.requireAdminBacklog(id);
   }
 
@@ -788,10 +788,10 @@ export class RegistryStore {
       throw new RegistryError(404, "backlog not found");
     }
 
-    await this.ensureDefaultBacklog();
+    await this.ensureActiveBacklog();
   }
 
-  async setDefaultBacklog(id: string): Promise<AdminBacklog> {
+  async setActiveBacklog(id: string): Promise<AdminBacklog> {
     const existing = await this.getBacklogRow(id);
     if (!existing) {
       throw new RegistryError(404, "backlog not found");
@@ -997,7 +997,7 @@ export class RegistryStore {
     }
   }
 
-  private async ensureDefaultBacklog(): Promise<void> {
+  private async ensureActiveBacklog(): Promise<void> {
     const count = await this.backlogCount();
     if (count === 0) {
       return;
@@ -1114,11 +1114,19 @@ export class RegistryStore {
     }
 
     const token = decryptSecret(this.env.appEncryptionKey, account.tokenCiphertext);
-    const response = await this.requestNotion(
-      token,
-      account.notionVersion,
-      `/data_sources/${encodeURIComponent(notionDataSourceId)}`
-    );
+    let response: Record<string, unknown>;
+    try {
+      response = await this.requestNotion(
+        token,
+        account.notionVersion,
+        `/data_sources/${encodeURIComponent(notionDataSourceId)}`
+      );
+    } catch (error) {
+      throw new RegistryError(
+        400,
+        `Notion cannot access this data source. Share it with the selected Notion integration, then try again. Notion said: ${sanitizeMessage(error)}`
+      );
+    }
     const label = dataSourceTitleFromResponse(response);
 
     if (!label) {
