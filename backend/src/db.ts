@@ -37,6 +37,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       notion_data_source_id text not null,
       is_default integer not null default 0 check (is_default in (0, 1)),
       property_title text not null,
+      property_group text not null,
       property_description text not null,
       property_additional_remarks text not null,
       property_status text not null,
@@ -63,4 +64,8 @@ export async function ensureSchema(db: Client): Promise<void> {
   for (const statement of statements) {
     await db.execute(statement);
   }
+
+  await db.execute(
+    `alter table notion_backlogs add column property_group text not null default 'Group'`
+  ).catch(() => {});
 }

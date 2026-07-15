@@ -1,5 +1,6 @@
 export type NotionPropertyNames = {
   title: string;
+  group: string;
   description: string;
   additionalRemarks: string;
   status: string;
@@ -140,6 +141,7 @@ function loadNotionDefaults(): NotionDefaults {
     notionVersion: read("NOTION_VERSION") ?? "2026-03-11",
     notionProperties: {
       title: read("NOTION_PROPERTY_TITLE") ?? "Name",
+      group: read("NOTION_PROPERTY_GROUP") ?? "Group",
       description: read("NOTION_PROPERTY_DESCRIPTION") ?? "Description",
       additionalRemarks: read("NOTION_PROPERTY_ADDITIONAL_REMARKS") ?? "Additional Remarks",
       status: read("NOTION_PROPERTY_STATUS") ?? "Status",
@@ -171,6 +173,7 @@ function loadBacklogConfig(key: string, defaults: NotionDefaults): BacklogConfig
     notionVersion: read(`${prefix}_NOTION_VERSION`) ?? defaults.notionVersion,
     notionProperties: {
       title: read(`${prefix}_PROPERTY_TITLE`) ?? defaults.notionProperties.title,
+      group: read(`${prefix}_PROPERTY_GROUP`) ?? defaults.notionProperties.group,
       description: read(`${prefix}_PROPERTY_DESCRIPTION`) ?? defaults.notionProperties.description,
       additionalRemarks:
         read(`${prefix}_PROPERTY_ADDITIONAL_REMARKS`) ?? defaults.notionProperties.additionalRemarks,

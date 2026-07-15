@@ -1,6 +1,7 @@
 export type BacklogItem = {
   id: string;
   title: string;
+  group: string | null;
   description: string | null;
   additionalRemarks: string | null;
   status: string;

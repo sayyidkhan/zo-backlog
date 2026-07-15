@@ -4,6 +4,7 @@ Private Zo backlog service with:
 
 - an intro landing page at `/`
 - an admin UI at `/admin`
+- an agent guide at `/agent-guide`
 - Turso-backed registry for encrypted Notion account credentials and linked backlog definitions
 - Notion as the source of truth for backlog items
 
@@ -44,11 +45,14 @@ The intended architecture is:
 - Notion API is the real data-plane integration
 - `zo-backlog` is the service layer that owns credential storage, mapping, validation, and routing
 - Zo prompts or future agent tools sit on top of `zo-backlog`, not directly on top of Notion MCP
+- Agents should read `/agent-guide` before using the service contract directly
+- Agents may switch the active backlog through `/api/tool` with `set_active_backlog`, but only when the user asks or clearly wants future unspecified backlog work routed there
 
 ## Routes
 
 - `GET /` intro landing page
 - `GET /admin` admin UI for accounts and linked backlogs
+- `GET /agent-guide` agent-facing guide for the zo-backlog contract
 - `GET /health`
 - `GET /api/backlogs`
 - `GET /api/items`
@@ -133,9 +137,10 @@ Each linked Notion data source must expose a title field:
 
 These fields are optional. When present, `zo-backlog` uses them for richer backlog routing and review:
 
+- group
 - description
 - additional remarks
 - status
 - priority
 
-The exact property names and option labels can be set per backlog. If optional columns are missing, items default to `todo` status, priority `2`, and no description or remarks. The app uses the Notion page id as the backlog item id, and Notion `created_time` / `last_edited_time` as timestamps.
+The exact property names and option labels can be set per backlog. If optional columns are missing, items default to `todo` status, priority `2`, and no description, remarks, or group. The app uses the Notion page id as the backlog item id, and Notion `created_time` / `last_edited_time` as timestamps.

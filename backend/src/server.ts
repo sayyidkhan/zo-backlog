@@ -20,7 +20,18 @@ function appPath(path: string): string {
   return path === "/" ? env.appBasePath : `${env.appBasePath}${path}`;
 }
 
-function sharedStyles(activePage: "intro" | "admin"): string {
+function htmlEscape(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+type FramePage = "intro" | "admin" | "agent-guide";
+
+function sharedStyles(activePage: FramePage): string {
   return `
     :root {
       color-scheme: dark;
@@ -37,7 +48,7 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       --ok: #4ade80;
       --warn: #fbbf24;
       --shadow: 0 18px 60px rgba(0, 0, 0, 0.42);
-      --page-active: ${activePage === "intro" ? "rgba(20, 184, 166, 0.2)" : "rgba(56, 189, 248, 0.2)"};
+      --page-active: ${activePage === "intro" ? "rgba(20, 184, 166, 0.2)" : activePage === "agent-guide" ? "rgba(251, 191, 36, 0.18)" : "rgba(56, 189, 248, 0.2)"};
     }
     * { box-sizing: border-box; }
     body {
@@ -52,6 +63,7 @@ function sharedStyles(activePage: "intro" | "admin"): string {
     }
     a { color: inherit; text-decoration: none; }
     .wrap { max-width: 1240px; margin: 0 auto; padding: 26px 18px 42px; }
+    .wrap-wide { max-width: 1560px; }
     .topbar {
       display: flex;
       justify-content: space-between;
@@ -340,6 +352,177 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 18px;
       margin-bottom: 0;
+    }
+    .guide-layout {
+      display: grid;
+      gap: 18px;
+      align-items: start;
+    }
+    .guide-stack {
+      display: grid;
+      gap: 18px;
+    }
+    .guide-quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .guide-panels {
+      display: grid;
+      gap: 18px;
+    }
+    .guide-panel.hidden {
+      display: none;
+    }
+    .guide-card {
+      padding: 22px;
+      display: grid;
+      gap: 14px;
+    }
+    .guide-card h2,
+    .guide-card h3 {
+      margin: 0;
+      letter-spacing: -0.035em;
+    }
+    .guide-card p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.58;
+    }
+    .guide-steps {
+      display: grid;
+      gap: 10px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .guide-step {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+      padding: 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(7, 13, 24, 0.38);
+    }
+    .guide-step-index {
+      display: inline-grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: rgba(20, 184, 166, 0.16);
+      color: #99f6e4;
+      font-weight: 800;
+      font-size: 0.8rem;
+    }
+    .guide-step strong {
+      display: block;
+      margin-bottom: 4px;
+      letter-spacing: -0.02em;
+    }
+    .guide-step span {
+      color: var(--muted);
+      line-height: 1.48;
+      font-size: 0.92rem;
+    }
+    .guide-actions-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .guide-action {
+      padding: 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(10, 15, 28, 0.48);
+      display: grid;
+      gap: 6px;
+    }
+    .guide-action code {
+      color: #99f6e4;
+      font-size: 0.88rem;
+    }
+    .guide-action span {
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.9rem;
+    }
+    .guide-code {
+      margin: 0;
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background: rgba(3, 7, 18, 0.72);
+      color: #dbeafe;
+      overflow-x: auto;
+      font-size: 0.86rem;
+      line-height: 1.6;
+    }
+    .guide-reference {
+      display: grid;
+      gap: 14px;
+    }
+    .guide-reference-row {
+      display: grid;
+      gap: 8px;
+      padding: 14px;
+      border-radius: 18px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(10, 15, 28, 0.42);
+    }
+    .guide-reference-row h3 {
+      margin: 0;
+      color: #f8fafc;
+      font-size: 0.96rem;
+      letter-spacing: -0.02em;
+    }
+    .guide-reference-row p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+    .guide-side {
+      position: sticky;
+      top: 18px;
+      display: grid;
+      gap: 14px;
+    }
+    .guide-side-card {
+      padding: 18px;
+      display: grid;
+      gap: 12px;
+    }
+    .guide-side-card ul {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+      line-height: 1.65;
+    }
+    .guide-tabs {
+      margin-bottom: 0;
+    }
+    .guide-tab {
+      min-width: 180px;
+    }
+    .guide-prompt-head {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .guide-prompt-copy {
+      margin: 0;
+      max-width: 70ch;
+    }
+    .guide-code.prompt {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 0.9rem;
+      line-height: 1.68;
     }
     .feature-card {
       padding: 24px;
@@ -1258,13 +1441,13 @@ function sharedStyles(activePage: "intro" | "admin"): string {
       letter-spacing: 0.16em;
     }
     @media (max-width: 1040px) {
-      .hero, .grid-review, .grid-admin, .intro-grid, .hero.hero-intro, .story-layout, .workflow-grid, .signal-bar {
+      .hero, .grid-review, .grid-admin, .intro-grid, .guide-layout, .hero.hero-intro, .story-layout, .workflow-grid, .signal-bar {
         grid-template-columns: 1fr;
       }
       .hero-facts {
         grid-template-columns: 1fr;
       }
-      .console-grid {
+      .console-grid, .guide-actions-grid, .guide-quick-grid {
         grid-template-columns: 1fr;
       }
     }
@@ -1295,7 +1478,7 @@ function sharedStyles(activePage: "intro" | "admin"): string {
         min-width: 0;
         width: 100%;
       }
-      .intro-copy, .hero-visual, .feature-card, .split-card, .story-card, .workflow-card, .closing-banner, .signal-pill, .console-card {
+      .intro-copy, .hero-visual, .feature-card, .guide-card, .guide-side-card, .split-card, .story-card, .workflow-card, .closing-banner, .signal-pill, .console-card {
         padding: 18px;
       }
       .logo-stage {
@@ -1315,7 +1498,7 @@ function sharedStyles(activePage: "intro" | "admin"): string {
   `;
 }
 
-function renderFrame(activePage: "intro" | "admin", body: string, script: string): string {
+function renderFrame(activePage: FramePage, body: string, script: string): string {
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -1325,7 +1508,7 @@ function renderFrame(activePage: "intro" | "admin", body: string, script: string
     <style>${sharedStyles(activePage)}</style>
   </head>
   <body>
-    <main class="wrap">
+    <main class="wrap ${activePage === "agent-guide" ? "wrap-wide" : ""}">
       <div class="topbar">
         <div class="brand">
           <span class="brand-mark-shell">
@@ -1336,6 +1519,7 @@ function renderFrame(activePage: "intro" | "admin", body: string, script: string
         <nav class="nav">
           <a href="${appPath("/")}" class="${activePage === "intro" ? "active" : ""}">Intro</a>
           <a href="${appPath("/admin")}" class="${activePage === "admin" ? "active" : ""}">Admin</a>
+          <a href="${appPath("/agent-guide")}" class="${activePage === "agent-guide" ? "active" : ""}">Agent Guide</a>
         </nav>
       </div>
       ${body}
@@ -1359,6 +1543,7 @@ function renderIntroPage(): string {
         </div>
         <div class="hero-actions">
           <a class="action-link" href="${appPath("/admin")}">Open admin</a>
+          <a class="action-link secondary" href="${appPath("/agent-guide")}">Read agent guide</a>
           <a class="action-link secondary" href="${appPath("/health")}">Health check</a>
         </div>
       </div>
@@ -1397,6 +1582,288 @@ function renderIntroPage(): string {
   `;
 
   return renderFrame("intro", body, "");
+}
+
+function renderAgentGuidePage(): string {
+  const toolUrl = appPath("/api/tool");
+  const agentPrompt = `Use zo-backlog as the only backlog interface for this workspace.
+
+Do not ask for Notion credentials. Do not call Notion directly. Do not invent Notion database IDs, property names, or backlog keys.
+
+Before backlog work:
+- Discover the current backlog contract with GET ${toolUrl}
+- Read the active backlog key and available backlog keys from the response
+
+When handling backlog requests:
+- Use POST ${toolUrl}
+- Use the active backlog when the user does not name one
+- Include "backlog" only when the user explicitly names a backlog or the task clearly belongs to a different configured backlog
+- Use "set_active_backlog" only when the user explicitly wants the default routing changed for future unspecified backlog work
+
+Supported actions:
+- review
+- summary
+- list
+- get
+- create
+- update
+- delete
+- set_active_backlog
+
+Operational rules:
+- Prefer "review" or "summary" first when you need context
+- "create" requires "title"
+- Optional item field: "group"
+- "get", "update", and "delete" require the backlog item id
+- Valid statuses are: todo, doing, blocked, done
+- Treat zo-backlog item ids as canonical Notion page ids
+- Only delete items when the user clearly asks for deletion
+
+If zo-backlog returns an unknown backlog or no configured backlogs, surface that clearly and ask for the next decision instead of guessing.`;
+  const body = `
+    <section class="hero compact">
+      <div class="admin-intro">
+        <div class="section-label-row">
+          <div class="section-label">Agent contract</div>
+          <div class="micro-pill">Read this before using zo-backlog</div>
+        </div>
+        <h1 class="title compact">Agent Guide</h1>
+        <p class="subtitle">This page is the operating guide for agents that need to read, create, or update backlog items through zo-backlog instead of talking to Notion directly.</p>
+      </div>
+    </section>
+
+    <section class="guide-layout" aria-label="Agent guide">
+      <div class="guide-stack">
+        <div class="admin-tabs guide-tabs" role="tablist" aria-label="Agent guide tabs">
+          <button type="button" class="admin-tab guide-tab active" data-guide-tab="contract" aria-selected="true">Tool Contract</button>
+          <button type="button" class="admin-tab guide-tab" data-guide-tab="prompt" aria-selected="false">Agent Prompt</button>
+        </div>
+
+        <div class="guide-quick-grid">
+          <div class="card guide-side-card">
+            <div class="section-label">Quick reference</div>
+            <ul>
+              <li>Use <span class="codeish">GET ${htmlEscape(toolUrl)}</span> for discovery.</li>
+              <li>Use <span class="codeish">POST ${htmlEscape(toolUrl)}</span> for agent actions.</li>
+              <li>Use <span class="codeish">backlog</span> only when you need a specific backlog.</li>
+              <li>Use <span class="codeish">set_active_backlog</span> only when the user wants the active route changed.</li>
+              <li>Required create field: <span class="codeish">title</span>.</li>
+              <li>Statuses: <span class="codeish">todo</span>, <span class="codeish">doing</span>, <span class="codeish">blocked</span>, <span class="codeish">done</span>.</li>
+            </ul>
+          </div>
+
+          <div class="card guide-side-card">
+            <div class="section-label">Rule for agents</div>
+            <p>Do not ask for Notion credentials. Do not invent database IDs. Work through the configured zo-backlog API surface, and change the active backlog only when the user asks.</p>
+          </div>
+        </div>
+
+        <div class="guide-panels">
+          <div class="guide-panel" data-guide-panel="contract">
+            <article class="card guide-card">
+              <h2>What agents should understand</h2>
+              <ol class="guide-steps">
+                <li class="guide-step">
+                  <span class="guide-step-index">1</span>
+                  <span><strong>zo-backlog is the interface.</strong> Agents should call zo-backlog APIs or tools. They should not store Notion tokens or write directly to Notion.</span>
+                </li>
+                <li class="guide-step">
+                  <span class="guide-step-index">2</span>
+                  <span><strong>Backlogs are routed by key.</strong> Use the active backlog when no backlog is specified. Pass a backlog key when the task clearly belongs somewhere else.</span>
+                </li>
+                <li class="guide-step">
+                  <span class="guide-step-index">3</span>
+                  <span><strong>Notion remains the source of truth.</strong> zo-backlog handles credentials, routing, mapping, and safe item operations on top of Notion.</span>
+                </li>
+              </ol>
+            </article>
+
+            <article class="card guide-card">
+              <h2>Available tool actions</h2>
+              <div class="guide-actions-grid">
+                <div class="guide-action"><code>review</code><span>List items plus summary and insights.</span></div>
+                <div class="guide-action"><code>summary</code><span>Return backlog counts and high-level state.</span></div>
+                <div class="guide-action"><code>list</code><span>List items. Items may include an optional group label.</span></div>
+                <div class="guide-action"><code>get</code><span>Fetch one item by id.</span></div>
+                <div class="guide-action"><code>create</code><span>Create a new backlog item. Requires title. Optional group.</span></div>
+                <div class="guide-action"><code>update</code><span>Patch an existing item by id.</span></div>
+                <div class="guide-action"><code>delete</code><span>Delete an item by id.</span></div>
+                <div class="guide-action"><code>set_active_backlog</code><span>Switch the active backlog by key.</span></div>
+              </div>
+            </article>
+
+            <article class="card guide-card">
+              <h2>Recommended agent flow</h2>
+              <ol class="guide-steps">
+                <li class="guide-step">
+                  <span class="guide-step-index">A</span>
+                  <span><strong>Discover backlogs.</strong> Read <span class="codeish">GET ${htmlEscape(toolUrl)}</span> to see the active backlog key and available backlog keys.</span>
+                </li>
+                <li class="guide-step">
+                  <span class="guide-step-index">B</span>
+                  <span><strong>Choose the target.</strong> If the user names a backlog, use that backlog key. Otherwise use the active backlog.</span>
+                </li>
+                <li class="guide-step">
+                  <span class="guide-step-index">C</span>
+                  <span><strong>Switch active backlog when asked.</strong> Use <span class="codeish">set_active_backlog</span> only when the user explicitly asks to make a backlog active or clearly wants future work routed there.</span>
+                </li>
+                <li class="guide-step">
+                  <span class="guide-step-index">D</span>
+                  <span><strong>Call the tool endpoint.</strong> Use <span class="codeish">POST ${htmlEscape(toolUrl)}</span> with an action and payload.</span>
+                </li>
+              </ol>
+            </article>
+
+            <article class="card guide-card">
+              <h2>Action reference</h2>
+              <div class="guide-reference">
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">review</span></h3>
+                  <p>Use when an agent needs the backlog items, summary, and prioritisation insights in one response.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{ "action": "review" }</pre>
+                </div>
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">summary</span></h3>
+                  <p>Use when an agent only needs counts and high-level state, without the full item list.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{ "action": "summary" }</pre>
+                </div>
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">list</span></h3>
+                  <p>Use when an agent needs items. Each item may include an optional <span class="codeish">group</span> label. Status filter remains optional: <span class="codeish">todo</span>, <span class="codeish">doing</span>, <span class="codeish">blocked</span>, or <span class="codeish">done</span>.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{ "action": "list", "status": "todo" }</pre>
+                </div>
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">get</span></h3>
+                  <p>Use when an agent already has an item id and needs that single backlog item.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{ "action": "get", "id": "notion-page-id" }</pre>
+                </div>
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">create</span></h3>
+                  <p>Use when an agent needs to add a new item. Required field: <span class="codeish">title</span>. Optional field: <span class="codeish">group</span>.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{
+  "action": "create",
+  "backlog": "prompt-alchemist-labs-backlog",
+  "title": "Draft agent guide copy",
+  "group": "Kingdom of PAL",
+  "description": "Write the first version for agents using zo-backlog.",
+  "priority": 2,
+  "status": "todo"
+}</pre>
+                </div>
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">update</span></h3>
+                  <p>Use when an agent needs to patch an item. Required field: <span class="codeish">id</span>. Send only fields that should change, including <span class="codeish">group</span> when grouping matters.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{
+  "action": "update",
+  "id": "notion-page-id",
+  "group": "Kingdom of PAL",
+  "status": "doing",
+  "additionalRemarks": "Picked up by Orin."
+}</pre>
+                </div>
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">delete</span></h3>
+                  <p>Use only when the user explicitly wants an item removed. Required field: <span class="codeish">id</span>.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{ "action": "delete", "id": "notion-page-id" }</pre>
+                </div>
+                <div class="guide-reference-row">
+                  <h3><span class="codeish">set_active_backlog</span></h3>
+                  <p>Use when the user wants future unspecified backlog work routed to a different backlog. Required field: <span class="codeish">backlog</span>.</p>
+                  <pre class="guide-code">POST ${htmlEscape(toolUrl)}
+{
+  "action": "set_active_backlog",
+  "backlog": "prompt-alchemist-labs-backlog"
+}</pre>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="guide-panel hidden" data-guide-panel="prompt">
+            <article class="card guide-card">
+              <div class="guide-prompt-head">
+                <div>
+                  <h2>System prompt for Zo agents</h2>
+                  <p class="guide-prompt-copy">Copy this into a Zo system prompt when that agent should use zo-backlog as its backlog control layer.</p>
+                </div>
+                <button type="button" class="secondary" data-copy-agent-prompt>Copy prompt</button>
+              </div>
+              <pre id="agentPromptBlock" class="guide-code prompt">${htmlEscape(agentPrompt)}</pre>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+
+  const script = `
+    const guideTabs = Array.from(document.querySelectorAll('[data-guide-tab]'));
+    const guidePanels = Array.from(document.querySelectorAll('[data-guide-panel]'));
+    const copyButton = document.querySelector('[data-copy-agent-prompt]');
+    const promptBlock = document.getElementById('agentPromptBlock');
+
+    function setGuideTab(name) {
+      guideTabs.forEach((button) => {
+        const active = button.dataset.guideTab === name;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+
+      guidePanels.forEach((panel) => {
+        panel.classList.toggle('hidden', panel.dataset.guidePanel !== name);
+      });
+    }
+
+    guideTabs.forEach((button) => {
+      button.addEventListener('click', () => {
+        setGuideTab(button.dataset.guideTab || 'contract');
+      });
+    });
+
+    async function copyPrompt(text) {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', 'true');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+
+    if (copyButton && promptBlock) {
+      copyButton.addEventListener('click', async () => {
+        const originalLabel = copyButton.textContent;
+        try {
+          await copyPrompt(promptBlock.textContent || '');
+          copyButton.textContent = 'Copied';
+          setTimeout(() => {
+            copyButton.textContent = originalLabel;
+          }, 1400);
+        } catch (error) {
+          copyButton.textContent = 'Copy failed';
+          setTimeout(() => {
+            copyButton.textContent = originalLabel;
+          }, 1800);
+        }
+      });
+    }
+  `;
+
+  return renderFrame("agent-guide", body, script);
 }
 
 function renderAdminPage(): string {
@@ -1505,6 +1972,10 @@ function renderAdminPage(): string {
               <label class="mapping-field">
                 <span>Task name</span>
                 <input name="propertyTitle" placeholder="Name" />
+              </label>
+              <label class="mapping-field">
+                <span>Group</span>
+                <input name="propertyGroup" placeholder="Group" />
               </label>
               <label class="mapping-field">
                 <span>Description</span>
@@ -1662,6 +2133,7 @@ function renderAdminPage(): string {
       backlogForm.elements.backlogId.value = '';
       if (adminState.defaults) {
         backlogForm.elements.propertyTitle.value = adminState.defaults.notionProperties.title;
+        backlogForm.elements.propertyGroup.value = adminState.defaults.notionProperties.group;
         backlogForm.elements.propertyDescription.value = adminState.defaults.notionProperties.description;
         backlogForm.elements.propertyAdditionalRemarks.value = adminState.defaults.notionProperties.additionalRemarks;
         backlogForm.elements.propertyStatus.value = adminState.defaults.notionProperties.status;
@@ -1836,6 +2308,7 @@ function renderAdminPage(): string {
       backlogForm.elements.notionAccountId.value = backlog.notionAccountId;
       backlogForm.elements.notionDataSourceId.value = backlog.notionDataSourceId;
       backlogForm.elements.propertyTitle.value = backlog.notionProperties.title;
+      backlogForm.elements.propertyGroup.value = backlog.notionProperties.group;
       backlogForm.elements.propertyDescription.value = backlog.notionProperties.description;
       backlogForm.elements.propertyAdditionalRemarks.value = backlog.notionProperties.additionalRemarks;
       backlogForm.elements.propertyStatus.value = backlog.notionProperties.status;
@@ -1959,6 +2432,7 @@ function renderAdminPage(): string {
         notionAccountId: formData.get('notionAccountId'),
         notionDataSourceId: formData.get('notionDataSourceId'),
         propertyTitle: formData.get('propertyTitle'),
+        propertyGroup: formData.get('propertyGroup'),
         propertyDescription: formData.get('propertyDescription'),
         propertyAdditionalRemarks: formData.get('propertyAdditionalRemarks'),
         propertyStatus: formData.get('propertyStatus'),
@@ -2191,10 +2665,11 @@ app.get(appPath("/api/summary"), async (c) => {
 });
 
 app.post(appPath("/api/items"), async (c) => {
-  const body = (await c.req.json().catch(() => null)) as
+      const body = (await c.req.json().catch(() => null)) as
     | {
         backlog?: unknown;
         title?: unknown;
+        group?: unknown;
         description?: unknown;
         additionalRemarks?: unknown;
         priority?: unknown;
@@ -2214,6 +2689,7 @@ app.post(appPath("/api/items"), async (c) => {
 
   const result = await selection.store.createItem({
     title,
+    group: body?.group,
     description: body?.description,
     additionalRemarks: body?.additionalRemarks,
     priority: body?.priority,
@@ -2244,11 +2720,12 @@ app.get(appPath("/api/items/:id"), async (c) => {
 app.patch(appPath("/api/items/:id"), async (c) => {
   const body = (await c.req.json().catch(() => null)) as
     | {
-        backlog?: unknown;
-        title?: unknown;
-        description?: unknown;
-        additionalRemarks?: unknown;
-        status?: unknown;
+      backlog?: unknown;
+      title?: unknown;
+      group?: unknown;
+      description?: unknown;
+      additionalRemarks?: unknown;
+      status?: unknown;
         priority?: unknown;
       }
     | null;
@@ -2285,7 +2762,7 @@ app.get(appPath("/api/tool"), async (c) => {
   return c.json({
     name: "zo-backlog",
     description: "Private backlog service for review plus admin-managed Notion account and backlog registry.",
-    actions: ["review", "summary", "list", "get", "create", "update", "delete"],
+    actions: ["review", "summary", "list", "get", "create", "update", "delete", "set_active_backlog"],
     backlogSelection: {
       activeBacklogKey: overview.activeBacklogKey,
       backlogs: overview.backlogs,
@@ -2302,6 +2779,7 @@ app.post(appPath("/api/tool"), async (c) => {
         backlog?: unknown;
         id?: unknown;
         title?: unknown;
+        group?: unknown;
         description?: unknown;
         additionalRemarks?: unknown;
         priority?: unknown;
@@ -2310,6 +2788,29 @@ app.post(appPath("/api/tool"), async (c) => {
     | null;
 
   const action = typeof body?.action === "string" ? body.action.trim() : "";
+
+  if (action === "set_active_backlog") {
+    const backlogKey = typeof body?.backlog === "string" ? body.backlog.trim() : "";
+    if (!backlogKey) {
+      return c.json({ error: "backlog is required" }, 400);
+    }
+
+    try {
+      const activeBacklog = await registry.setActiveBacklogByKey(backlogKey);
+      const overview = await registry.getBacklogOverview();
+      return c.json({
+        action,
+        activeBacklog,
+        backlogSelection: {
+          activeBacklogKey: overview.activeBacklogKey,
+          backlogs: overview.backlogs,
+        },
+      });
+    } catch (error) {
+      return jsonError(c, error);
+    }
+  }
+
   const selection = await resolveBacklogSelection(body?.backlog ?? c.req.query("backlog"));
   if ("error" in selection) {
     return c.json({ error: selection.error }, selection.status as 400 | 503);
@@ -2367,6 +2868,7 @@ app.post(appPath("/api/tool"), async (c) => {
     }
     const result = await selection.store.createItem({
       title,
+      group: body?.group,
       description: body?.description,
       additionalRemarks: body?.additionalRemarks,
       priority: body?.priority,
@@ -2404,7 +2906,7 @@ app.post(appPath("/api/tool"), async (c) => {
   }
 
   return c.json(
-    { error: "unknown action", supportedActions: ["review", "summary", "list", "get", "create", "update", "delete"] },
+    { error: "unknown action", supportedActions: ["review", "summary", "list", "get", "create", "update", "delete", "set_active_backlog"] },
     400
   );
 });
@@ -2508,6 +3010,7 @@ app.get(appPath("/assets/zo-logo.png"), () =>
 
 app.get(appPath("/"), (c) => c.html(renderIntroPage()));
 app.get(appPath("/admin"), (c) => c.html(renderAdminPage()));
+app.get(appPath("/agent-guide"), (c) => c.html(renderAgentGuidePage()));
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
 

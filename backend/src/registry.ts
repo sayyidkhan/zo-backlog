@@ -250,6 +250,7 @@ function parseActiveFlag(value: unknown): boolean {
 function propertyNamesFromRow(row: RowRecord): NotionPropertyNames {
   return {
     title: readString(row, "property_title"),
+    group: readString(row, "property_group"),
     description: readString(row, "property_description"),
     additionalRemarks: readString(row, "property_additional_remarks"),
     status: readString(row, "property_status"),
@@ -366,6 +367,7 @@ function applyMappingDefaults(
   return {
     notionProperties: {
       title: normalizeOptionalText(input.propertyTitle) ?? defaults.notionProperties.title,
+      group: normalizeOptionalText(input.propertyGroup) ?? defaults.notionProperties.group,
       description: normalizeOptionalText(input.propertyDescription) ?? defaults.notionProperties.description,
       additionalRemarks:
         normalizeOptionalText(input.propertyAdditionalRemarks) ?? defaults.notionProperties.additionalRemarks,
@@ -625,11 +627,11 @@ export class RegistryStore {
       await this.db.execute({
         sql: `insert into notion_backlogs (
           id, key, label, notion_account_id, notion_data_source_id, is_default,
-          property_title, property_description, property_additional_remarks, property_status, property_priority,
+          property_title, property_group, property_description, property_additional_remarks, property_status, property_priority,
           status_todo, status_doing, status_blocked, status_done,
           priority_1, priority_2, priority_3, priority_4,
           last_validated_at, last_validation_ok, last_validation_message, created_at, updated_at
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?)`,
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?)`,
         args: [
           id,
           key,
@@ -638,6 +640,7 @@ export class RegistryStore {
           notionDataSourceId,
           isActive ? 1 : 0,
           mappings.notionProperties.title,
+          mappings.notionProperties.group,
           mappings.notionProperties.description,
           mappings.notionProperties.additionalRemarks,
           mappings.notionProperties.status,
@@ -723,6 +726,7 @@ export class RegistryStore {
     const mappingEntries: Array<[keyof NotionPropertyNames | keyof NotionStatusNames | keyof NotionPriorityNames, string, unknown]> =
       [
         ["title", "property_title", input.propertyTitle],
+        ["group", "property_group", input.propertyGroup],
         ["description", "property_description", input.propertyDescription],
         ["additionalRemarks", "property_additional_remarks", input.propertyAdditionalRemarks],
         ["status", "property_status", input.propertyStatus],
@@ -744,6 +748,7 @@ export class RegistryStore {
     }
 
     if (input.propertyTitle !== undefined) args.push(mappings.notionProperties.title);
+    if (input.propertyGroup !== undefined) args.push(mappings.notionProperties.group);
     if (input.propertyDescription !== undefined) args.push(mappings.notionProperties.description);
     if (input.propertyAdditionalRemarks !== undefined) args.push(mappings.notionProperties.additionalRemarks);
     if (input.propertyStatus !== undefined) args.push(mappings.notionProperties.status);
@@ -820,6 +825,32 @@ export class RegistryStore {
     });
 
     return this.requireAdminBacklog(id);
+  }
+
+  async setActiveBacklogByKey(key: string): Promise<ReviewBacklog> {
+    let normalizedKey: string;
+    try {
+      normalizedKey = normalizeBacklogKey(key);
+    } catch (error) {
+      throw new RegistryError(400, sanitizeMessage(error));
+    }
+
+    const result = await this.db.execute({
+      sql: "select id from notion_backlogs where key = ? limit 1",
+      args: [normalizedKey],
+    });
+    const id = result.rows[0] ? readString(result.rows[0] as RowRecord, "id") : "";
+    if (!id) {
+      throw new RegistryError(404, "backlog not found");
+    }
+
+    const activeBacklog = await this.setActiveBacklog(id);
+    return {
+      id: activeBacklog.id,
+      key: activeBacklog.key,
+      label: activeBacklog.label,
+      isActive: activeBacklog.isActive,
+    };
   }
 
   async testBacklog(id: string): Promise<{ ok: boolean; message: string }> {
@@ -980,11 +1011,11 @@ export class RegistryStore {
       await this.db.execute({
         sql: `insert into notion_backlogs (
           id, key, label, notion_account_id, notion_data_source_id, is_default,
-          property_title, property_description, property_additional_remarks, property_status, property_priority,
+          property_title, property_group, property_description, property_additional_remarks, property_status, property_priority,
           status_todo, status_doing, status_blocked, status_done,
           priority_1, priority_2, priority_3, priority_4,
           last_validated_at, last_validation_ok, last_validation_message, created_at, updated_at
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, ?, ?, ?)`,
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, ?, ?, ?)`,
         args: [
           crypto.randomUUID(),
           backlog.key,
@@ -993,6 +1024,7 @@ export class RegistryStore {
           backlog.notionDataSourceId,
           backlog.key === defaultKey ? 1 : 0,
           backlog.notionProperties.title,
+          backlog.notionProperties.group,
           backlog.notionProperties.description,
           backlog.notionProperties.additionalRemarks,
           backlog.notionProperties.status,

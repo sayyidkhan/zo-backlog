@@ -84,6 +84,7 @@ export class NotionBacklogStore {
   private readonly env: BacklogConfig;
   private initPromise: Promise<void> | null = null;
   private titleProperty: PropertyConfig | null = null;
+  private groupProperty: PropertyConfig | null = null;
   private descriptionProperty: PropertyConfig | null = null;
   private additionalRemarksProperty: PropertyConfig | null = null;
   private statusProperty: PropertyConfig | null = null;
@@ -180,6 +181,7 @@ export class NotionBacklogStore {
 
   async createItem(input: {
     title: string;
+    group?: unknown;
     description?: unknown;
     additionalRemarks?: unknown;
     priority?: unknown;
@@ -188,6 +190,7 @@ export class NotionBacklogStore {
     await this.init();
 
     const title = input.title.trim();
+    const group = normalizeText(input.group);
     const description = normalizeText(input.description);
     const additionalRemarks = normalizeText(input.additionalRemarks);
 
@@ -214,6 +217,13 @@ export class NotionBacklogStore {
     const properties: Record<string, unknown> = {
       [this.requireProperty(this.titleProperty).name]: { title: this.asRichText(title) },
     };
+
+    if (group) {
+      if (!this.groupProperty) {
+        return { error: "Notion data source has no group column", statusCode: 400 };
+      }
+      properties[this.groupProperty.name] = this.toGroupWriteValue(group);
+    }
 
     if (description) {
       if (!this.descriptionProperty) {
@@ -267,6 +277,7 @@ export class NotionBacklogStore {
     id: string,
     body: {
       title?: unknown;
+      group?: unknown;
       description?: unknown;
       additionalRemarks?: unknown;
       status?: unknown;
@@ -284,6 +295,25 @@ export class NotionBacklogStore {
       properties[this.requireProperty(this.titleProperty).name] = {
         title: this.asRichText(body.title.trim()),
       };
+    }
+
+    if (body.group === null) {
+      if (!this.groupProperty) {
+        return { error: "Notion data source has no group column", statusCode: 400 };
+      }
+      properties[this.groupProperty.name] =
+        this.groupProperty.type === "select" ? { select: null } : { rich_text: [] };
+    } else if (typeof body.group === "string") {
+      if (!this.groupProperty) {
+        return { error: "Notion data source has no group column", statusCode: 400 };
+      }
+      const group = normalizeText(body.group);
+      properties[this.groupProperty.name] =
+        group == null
+          ? this.groupProperty.type === "select"
+            ? { select: null }
+            : { rich_text: [] }
+          : this.toGroupWriteValue(group);
     }
 
     if (body.description === null) {
@@ -381,6 +411,10 @@ export class NotionBacklogStore {
     }
 
     this.titleProperty = this.findRequiredProperty(properties, this.env.notionProperties.title, ["title"]);
+    this.groupProperty = this.findOptionalProperty(properties, this.env.notionProperties.group, [
+      "select",
+      "rich_text",
+    ]);
     this.descriptionProperty = this.findOptionalProperty(properties, this.env.notionProperties.description, [
       "rich_text",
     ]);
@@ -495,6 +529,16 @@ export class NotionBacklogStore {
     return { select: { name: notionStatusName } };
   }
 
+  private toGroupWriteValue(group: string): Record<string, unknown> {
+    const property = this.requireProperty(this.groupProperty);
+
+    if (property.type === "select") {
+      return { select: { name: group } };
+    }
+
+    return { rich_text: this.asRichText(group) };
+  }
+
   private toPriorityWriteValue(priority: number): Record<string, unknown> {
     const property = this.requireProperty(this.priorityProperty);
 
@@ -522,6 +566,7 @@ export class NotionBacklogStore {
     return {
       id,
       title: this.readTitle(properties, this.requireProperty(this.titleProperty)),
+      group: this.groupProperty ? this.readGroup(properties, this.groupProperty) : null,
       description: this.descriptionProperty ? this.readRichText(properties, this.descriptionProperty) : null,
       additionalRemarks: this.additionalRemarksProperty
         ? this.readRichText(properties, this.additionalRemarksProperty)
@@ -552,6 +597,15 @@ export class NotionBacklogStore {
 
   private readRichText(properties: Record<string, PageProperty>, property: PropertyConfig): string | null {
     const value = this.findPageProperty(properties, property);
+    const text = this.joinRichText(value.rich_text ?? []).trim();
+    return text || null;
+  }
+
+  private readGroup(properties: Record<string, PageProperty>, property: PropertyConfig): string | null {
+    const value = this.findPageProperty(properties, property);
+    if (property.type === "select") {
+      return value.select?.name?.trim() || null;
+    }
     const text = this.joinRichText(value.rich_text ?? []).trim();
     return text || null;
   }
