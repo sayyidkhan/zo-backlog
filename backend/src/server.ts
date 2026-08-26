@@ -1587,9 +1587,18 @@ function renderIntroPage(): string {
 
 function renderAgentGuidePage(): string {
   const toolUrl = appPath("/api/tool");
+  const mcpUrl = appPath("/mcp");
   const agentPrompt = `Use zo-backlog as the only backlog interface for this workspace.
 
 Do not ask for Notion credentials. Do not call Notion directly. Do not invent Notion database IDs, property names, or backlog keys.
+
+MCP access:
+- zo-backlog supports stateless Streamable HTTP MCP at ${mcpUrl}
+- Authenticate every MCP request with Authorization: Bearer <BACKLOG_MCP_TOKEN>
+- Connect on demand for a task; do not register or maintain a persistent Orin/OpenClaw MCP connection
+- MCP tools are an interface to zo-backlog, not direct access to Notion
+
+For MCP clients, use the MCP tools for review, summary, list/get, create, update, delete, and backlog discovery.
 
 Before backlog work:
 - Discover the current backlog contract with GET ${toolUrl}
@@ -1661,6 +1670,21 @@ If zo-backlog returns an unknown backlog or no configured backlogs, surface that
 
         <div class="guide-panels">
           <div class="guide-panel" data-guide-panel="contract">
+            <article class="card guide-card">
+              <h2>Stateless MCP support</h2>
+              <p>Compatible MCP clients can use zo-backlog without a persistent client registration. Each request is independently authenticated and routed through the same backlog service layer used by the JSON API.</p>
+              <div class="guide-reference-row">
+                <h3>Endpoint</h3>
+                <pre class="guide-code">${htmlEscape(mcpUrl)}</pre>
+              </div>
+              <div class="guide-reference-row">
+                <h3>Authentication</h3>
+                <pre class="guide-code">Authorization: Bearer &lt;BACKLOG_MCP_TOKEN&gt;</pre>
+              </div>
+              <p>Available MCP tools: <span class="codeish">review_backlog</span>, <span class="codeish">get_backlog_summary</span>, <span class="codeish">list_backlog_items</span>, <span class="codeish">get_backlog_item</span>, <span class="codeish">create_backlog_item</span>, <span class="codeish">update_backlog_item</span>, <span class="codeish">delete_backlog_item</span>, and <span class="codeish">list_backlogs</span>.</p>
+              <p>Write tools should be used only for explicit user-requested changes. Deletion requires <span class="codeish">confirmed: true</span>.</p>
+            </article>
+
             <article class="card guide-card">
               <h2>What agents should understand</h2>
               <ol class="guide-steps">
