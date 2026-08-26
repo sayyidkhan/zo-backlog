@@ -74,6 +74,14 @@ The intended architecture is:
 - `POST /api/admin/backlogs/:id/active`
 - `POST /api/admin/backlogs/:id/test`
 
+## MCP access
+
+The service exposes a protected, stateless Streamable HTTP MCP endpoint at `/mcp`. MCP clients use the same backlog service layer; they do not receive Notion credentials and do not talk to Notion directly.
+
+Configure `BACKLOG_MCP_TOKEN` in the managed `zo-backlog` service environment. The MCP endpoint accepts `Authorization: Bearer <token>` and is intended to remain behind the private gateway.
+
+Available MCP tools include `review_backlog`, `get_backlog_summary`, `list_backlog_items`, `get_backlog_item`, `create_backlog_item`, `update_backlog_item`, `delete_backlog_item`, and `list_backlogs`. Write tools still require explicit user intent; deletion additionally requires a confirmation argument.
+
 ## Environment
 
 Use `file '.env.example'` as the template.

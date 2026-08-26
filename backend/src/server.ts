@@ -4,6 +4,7 @@ import { getDb } from "./db";
 import { loadEnv } from "./env";
 import { NotionBacklogStore } from "./notion-store";
 import { RegistryError, RegistryStore } from "./registry";
+import { handleBacklogMcpRequest } from "./mcp";
 
 const env = loadEnv();
 const registry = new RegistryStore(getDb(env), env);
@@ -2763,6 +2764,11 @@ app.get(appPath("/api/tool"), async (c) => {
     name: "zo-backlog",
     description: "Private backlog service for review plus admin-managed Notion account and backlog registry.",
     actions: ["review", "summary", "list", "get", "create", "update", "delete", "set_active_backlog"],
+    mcp: {
+      endpoint: appPath("/mcp"),
+      transport: "Streamable HTTP",
+      authentication: "Bearer token"
+    },
     backlogSelection: {
       activeBacklogKey: overview.activeBacklogKey,
       backlogs: overview.backlogs,
@@ -2997,6 +3003,18 @@ app.post(appPath("/api/admin/backlogs/:id/test"), async (c) => {
   } catch (error) {
     return jsonError(c, error);
   }
+});
+
+app.all(appPath("/mcp"), async (c) => {
+  if (!env.mcpToken || c.req.header("authorization") !== `Bearer ${env.mcpToken}`) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+
+  return handleBacklogMcpRequest({
+    request: c.req.raw,
+    resolveSelection: (backlog) => resolveBacklogSelection(backlog),
+    registry,
+  });
 });
 
 app.get(appPath("/assets/zo-logo.png"), () =>

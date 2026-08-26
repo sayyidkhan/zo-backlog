@@ -9,7 +9,9 @@
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",
-    "hono": "^4.7.11"
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "hono": "^4.7.11",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@types/bun": "^1.2.17",

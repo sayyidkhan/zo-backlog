@@ -45,6 +45,7 @@ export type AppEnv = {
   tursoDatabaseUrl: string;
   tursoAuthToken: string;
   appEncryptionKey: string;
+  mcpToken: string | null;
   notionDefaults: NotionDefaults;
   legacyBacklogs: BacklogConfig[];
   legacyDefaultBacklogKey: string | null;
@@ -248,6 +249,7 @@ export function loadEnv(): AppEnv {
     tursoDatabaseUrl: required("TURSO_DATABASE_URL"),
     tursoAuthToken: required("TURSO_AUTH_TOKEN"),
     appEncryptionKey: required("APP_ENCRYPTION_KEY"),
+    mcpToken: read("BACKLOG_MCP_TOKEN") ?? null,
     notionDefaults,
     legacyBacklogs: legacyBootstrap.backlogs,
     legacyDefaultBacklogKey: legacyBootstrap.defaultBacklogKey,
